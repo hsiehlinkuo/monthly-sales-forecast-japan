@@ -1,0 +1,52 @@
+Your answer should strictly follow the provided template:
+<Template>
+{
+  "next month": <YYYYMM format, represents the time for the next month as predicted>,
+  "actual sales level in the next month": <integer between 1 and 20, the predicted sales level for the next month, absolutely true>,
+  "previous prediction": {
+    "next month": <YYYYMM format, represents the time for the next month as predicted>,
+    "sales level in the next month": <integer between 1 and 20, the initial predicted sales level for the next month>
+  },
+  "relative error": <integer between -20 and 20, the difference between the actual value and the initial predicted value, can be regarded as the predicted result minus the actual result. Positive numbers indicate that the predicted value is greater than the actual value, while negative numbers indicate that the predicted value is less than the actual value. If the prediction is correct, it is 0>,
+  "why wrong": <analyze the reasons for the first prediction error>,
+  "revision process": <the analysis process of revising the predictive logic that led to incorrect results into the predictive logic that leads to correct results>,
+  "revised reasoning": {
+    "reasoning of the sales in the next month": <The complete analysis process for the re-prediction has been carried out, and this prediction is bound to be correct. It includes the baseline, trend signal and dominant driver>,
+    "next month": <YYYYMM format, represents the time for the next month as predicted>,
+    "sales level in the next month": <integer between 1 and 20, the predicted sales level for the next month, absolutely true>
+  }
+}
+</Template>
+
+Here is an example answer for your reference:
+{
+  "next month": 202205,
+  "actual sales level in the next month": 15,
+  "previous prediction": {
+    "next month": 202205,
+    "sales level in the next month": 16
+  },
+  "relative error": +1,
+  "why wrong": "I overestimated the promotional uplift and novelty effect. Core staples like 'のり弁当', 'のりスペシャル', and '天丼' were removed and had a stronger negative impact than expected. While a sponsored substitute '（協賛）エネフリのり弁当' and several new items were added, net menu breadth still fell (net -8 SKUs). Delivery-only SKUs were a wash (added=9, removed=9), so they did not expand reach. Some items were removed and reintroduced (e.g., ロースかつとじ, ロースかつ丼, 一膳 チキン南蛮弁当...), netting out to neutral. Given a 'fluctuating' trend, the month should have stayed near baseline (16).",
+  "revision process": [
+    "Re-parse the provided file to quantify net unique additions/removals and delivery-SKU deltas.",
+    "Increase the penalty weight for removal of core staples; treat sponsored substitutes as partial (not full) replacements.",
+    "Recognize reintroduced items net to ~0 and do not double-count their effect.",
+    "Apply 'fluctuating' trend prior consistent:  increasing, decreasing, and maintaining sales lavel are all possible."
+  ],
+  "revised reasoning": {
+    "reasoning of the sales in the next month": [
+      "Baseline: The current month (202204) sales level is 16—already high.",
+      "Trend signal: You indicated a fluctuating trend, so tit is impossible to determine whether sales have increased, decreased, or remained unchanged compared to the baseline.",
+      "Dominant driver: Removal of the Nori Bento traffic anchors (“のり弁当”, “のりスペシャル”, “のり唐揚弁当”) reduces habitual lunch throughput and entry‑price conversion; items that appear as both removed and re‑added are netted to neutral and do not offset this effect."
+  ]
+    "next month": 202205,
+    "sales level in the next month": 15
+     }
+}
+
+<Instruction>
+- In the reasoning output, only one line explaining the dominant factor should appear. Do not add any additional lines or offsetting factors.
+- If the historical data indicates that sales fluctuate, which means we cannot determine whether the sales will increase, remain stable, or decrease in the next month.
+</Instruction>
+

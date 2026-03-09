@@ -1,0 +1,50 @@
+Your answer should strictly follow the provided template:
+<Template>
+{
+  "next month": <YYYYMM format, represents the time for the next month as predicted>,
+  "actual sales level in the next month": <integer between 1 and 20, the predicted sales level for the next month, absolutely true>,
+  "previous prediction": {
+    "next month": <YYYYMM format, represents the time for the next month as predicted>,
+    "sales level in the next month": <integer between 1 and 20, the initial predicted sales level for the next month>
+  },
+  "relative error": <integer between -20 and 20, the difference between the actual value and the initial predicted value, can be regarded as the predicted result minus the actual result. Positive numbers indicate that the predicted value is greater than the actual value, while negative numbers indicate that the predicted value is less than the actual value. If the prediction is correct, it is 0>,
+  "why wrong": <analyze the reasons for the first prediction error>,
+  "revision process": <the analysis process of revising the predictive logic that led to incorrect results into the predictive logic that leads to correct results>,
+  "revised reasoning": {
+    "reasoning of the sales in the next month": <The complete analysis process for the re-prediction has been carried out, and this prediction is bound to be correct. It includes the baseline, trend signal, time factors and menu dynamics>,
+    "next month": <YYYYMM format, represents the time for the next month as predicted>,
+    "sales level in the next month": <integer between 1 and 20, the predicted sales level for the next month, absolutely true>
+  }
+}
+</Template>
+
+Here is an example answer for your reference:
+<Sample>
+{
+  "next month": "202206",
+  "actual sales level in the next month": 15,
+  "previous prediction": {
+    "next month": "202206",
+    "sales level in the next month": 17
+  },
+  "relative error": 2,
+  "why wrong": "The initial prediction overestimated the net benefit from the new summer menu and underestimated the adverse impact of competition and weather. While lighter items like 和風かつめし and 釜揚げしらす丼 seemed seasonally appealing, they did not fully replace the lost high-volume 回鍋肉 line favored by male worker customers. Furthermore, the 梅雨 season reduced foot traffic, especially among walk-in commuters. Nearby convenience stores and supermarkets likely captured more quick-meal demand during rainy days. As a result, the predicted increase to level 17 was overly optimistic—the actual market response showed a softening instead.",
+  "revision process": "The predictive logic was revised to assign greater weight to seasonality dampening (梅雨 rain reducing traffic) and to competitive saturation. Menu replacements are now segmented into 'worker-oriented' versus 'family-oriented' anchors. Loss of worker anchors (回鍋肉, W豚バラ焼) now triggers stronger downward adjustments during June, while family-friendly additions (アンパンマンジュース) are considered low-traffic contributors midweek. This rebalanced weighting results in a corrected forecast of 15, one point below baseline.",
+  "revised reasoning": {
+    "reasoning of the sales in the next month": [
+      "Baseline: The current month (202205) sales level is 16—solid performance but susceptible to seasonal headwinds.",
+      "Trend signal: You indicated a fluctuating trend, so it is impossible to determine whether sales have increased, decreased, or remained unchanged compared to the baseline.",
+      "Time factors: June’s 梅雨 brings persistent rain and humidity, discouraging lunchtime take-out and reducing spontaneous traffic; no holiday uplift.",
+      "Menu dynamics: Removal of 回鍋肉 and related dishes hurts lunch core demand; new summer dishes offer variety but less repeat appeal—overall slight decline."
+    ],
+    "next month": "202206",
+    "sales level in the next month": 15
+  }
+}
+</Sample>
+
+<Instruction>
+- Output the four lines exactly in the order above; keep each line concise (one sentence).
+- Use only information available in Inputs.
+- If the historical data indicates that sales fluctuate, which means we cannot determine whether the sales will increase, remain stable, or decrease in the next month.
+</Instruction>

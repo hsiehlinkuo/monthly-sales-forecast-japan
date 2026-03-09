@@ -1,0 +1,52 @@
+Your answer should strictly follow the provided template:
+<Template>
+{
+  "next month": <YYYYMM format, representing the time for the next month as predicted>,
+  "actual sales level in the next month": <integer between 1 and 20, representing the predicted sales level for the next month, known to be true>,
+  "previous prediction": {
+    "next month": <YYYYMM format, representing the time for the next month as predicted>,
+    "sales level in the next month": <integer between 1 and 20, representing the initial predicted sales level for the next month>
+  },
+  "relative error": <integer between -20 and 20, representing the difference between the actual value and the initial predicted value, can be regarded as the initial predicted result minus the actual result. Positive numbers indicate that the predicted value is greater than the actual value, negative numbers indicate that the predicted value is less than the actual value, and 0 means the prediction was correct>,
+  "why wrong": <explanation of why the initial prediction was incorrect>,
+  "revision process": <description of how the predictive logic was revised from the incorrect version to a logic that is consistent with the actual outcome>,
+  "revised reasoning": {
+    "reasoning of the sales in the next month": <the reasoning process for re-inferring the sales level of the next month from the input data of the current month, and this re-prediction is bound to be correct>,
+    "next month": <YYYYMM format, representing the time for the next month as predicted>,
+    "sales level in the next month": <integer between 1 and 20, representing the predicted sales level for the next month, absolutely true>
+  }
+}
+</Template>
+
+Here is an example answer for your reference:
+<Sample>
+{
+  "next month": "202206",
+  "actual sales level in the next month": 15,
+  "previous prediction": {
+    "next month": "202206",
+    "sales level in the next month": 17
+  },
+  "relative error": 2,
+  "why wrong": "The initial prediction overestimated the net benefit from the new summer menu and underestimated the adverse impact of competition and weather. While lighter items like 和風かつめし and 釜揚げしらす丼 seemed seasonally appealing, they did not fully replace the lost high-volume 回鍋肉 line favored by male worker customers. Furthermore, the 梅雨 season reduced foot traffic, especially among walk-in commuters. Nearby convenience stores and supermarkets likely captured more quick-meal demand during rainy days. As a result, the predicted increase to level 17 was overly optimistic—the actual market response showed a softening instead.",
+  "revision process": "The predictive logic was revised to assign greater weight to seasonality dampening (梅雨 rain reducing traffic) and to competitive saturation. Menu replacements are now segmented into 'worker-oriented' versus 'family-oriented' anchors. Loss of worker anchors (回鍋肉, W豚バラ焼) now triggers stronger downward adjustments during June, while family-friendly additions (アンパンマンジュース) are considered low-traffic contributors midweek. This rebalanced weighting results in a corrected forecast of 15, one point below baseline.",
+  "revised reasoning": {
+    "reasoning of the sales in the next month": [
+      "Baseline: The current month (202205) sales level is 16—solid performance but susceptible to seasonal headwinds.",
+      "Trend signal: You indicated a fluctuating trend, so it is impossible to determine whether sales have increased, decreased, or remained unchanged compared to the baseline.",
+      "Geography: Located along arterial routes with strong car access yet dense QSR and supermarket competition—effective intensity high, net neutral to negative.",
+      "Consumer factors: Worker-heavy daytime segment affected by rain; family and senior segments stable but lower weekday frequency.",
+      "Time factors: June’s 梅雨 brings persistent rain and humidity, discouraging lunchtime take-out and reducing spontaneous traffic; no holiday uplift.",
+      "Menu dynamics: Removal of 回鍋肉 and related dishes hurts lunch core demand; new summer dishes offer variety but less repeat appeal—overall slight decline.",
+      "Promotion factors: Fewer total posts next month but two large-scale launches (#中華あんかけ and #ヤンニョムビビンバ); strong novelty effect but slightly lower promotional frequency overall."
+    ],
+    "next month": "202206",
+    "sales level in the next month": 15
+  }
+}
+</Sample>
+
+<Instruction>
+- Explain your reasoning in some concise English sentences that each describe one perspective and together justify the predicted level.
+- The Sample is only an example for reference; your own analysis does not need to follow the same reasoning structure or use the same analytical perspectives.
+</Instruction>

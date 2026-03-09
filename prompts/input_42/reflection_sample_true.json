@@ -1,0 +1,51 @@
+Your answer should strictly follow the provided template:
+<Template>
+{
+  "next month": <YYYYMM format, representing the time for the next month as predicted>,
+  "actual sales level in the next month": <integer between 1 and 20, representing the predicted sales level for the next month, known to be true>,
+  "previous prediction": {
+    "next month": <YYYYMM format, representing the time for the next month as predicted>,
+    "sales level in the next month": <integer between 1 and 20, representing the initial predicted sales level for the next month>
+  },
+  "relative error": <integer between -20 and 20, representing the difference between the actual value and the initial predicted value, can be regarded as the initial predicted result minus the actual result. Positive numbers indicate that the predicted value is greater than the actual value, negative numbers indicate that the predicted value is less than the actual value, and 0 means the prediction was correct>,
+  "why wrong": <explanation of why the initial prediction was incorrect>,
+  "revision process": <description of how the predictive logic was revised from the incorrect version to a logic that is consistent with the actual outcome>,
+  "revised reasoning": {
+    "reasoning of the sales in the next month": <the reasoning process for re-inferring the sales level of the next month from the input data of the current month, and this re-prediction is bound to be correct>,
+    "next month": <YYYYMM format, representing the time for the next month as predicted>,
+    "sales level in the next month": <integer between 1 and 20, representing the predicted sales level for the next month, absolutely true>
+  }
+}
+</Template>
+
+Here is an example answer for your reference:
+<Sample>
+{
+  "next month": 202205,
+  "actual sales level in the next month": 16,
+  "previous prediction": {
+    "next month": 202205,
+    "sales level in the next month": 16
+  },
+  "relative error": 0,
+  "why wrong": "No error; the prediction matched the actual outcome accurately.",
+  "revision process": "No revision needed since the original prediction logic infers correct outcome.",
+  "revised reasoning": {
+    "reasoning of the sales in the next month": [
+      "Baseline: The current month (202204) sales level is 16—already high.",
+      "Trend signal: You indicated a fluctuating trend, so it is impossible to determine whether sales will increase or decrease next month.",
+      "Geography: The store is located near arterial roads with strong car and pedestrian access; nearby POIs include a McDonald's, FamilyMart, supermarkets (Maruka, Yume Mall), clinics, schools, a city hall, and a rail station (山陽姫路線 下市駅)—accessibility is excellent, competitor intensity is high.",
+      "Consumer factors: Surrounded by mixed-use zones with seniors (welfare center, parks), students (schools), workers (factories, offices), and commuters (train station); demand likely peaks in weekday lunch and early evening take-out periods.",
+      "Time factors: May includes Golden Week (5/3–5/6), which typically lifts sales from family outings and casual take-out meals; early summer weather before 梅雨 also supports mobile purchases.",
+      "Menu dynamics: Seasonal takénoko (bamboo shoot) items are removed, but curry, katsu, and value-line items (e.g., 一膳 series) are retained or reintroduced; promotions shift to gifts like whitefish fry and oden—net neutral to mildly positive in appeal breadth."
+    ],
+    "next_month_time": 202205,
+    "next_month_sales_level": 15
+  }
+}
+</Sample>
+
+<Instruction>
+- Explain your reasoning in some concise English sentences that each describe one perspective and together justify the predicted level.
+- The Sample is only an example for reference; your own analysis does not need to follow the same reasoning structure or use the same analytical perspectives.
+</Instruction>
