@@ -32,50 +32,72 @@ class TrainResult(BaseModel):
     """训练结果模型"""
     month: str = Field(..., description="当前月份")
     next_month: str = Field(..., description="下一月份")
-    predicted_level: int = Field(..., description="预测等级")
-    actual_level: int = Field(..., description="实际等级")
-    error: int = Field(..., description="误差值")
-    is_correct: bool = Field(..., description="预测是否正确")
+    predicted_level: Optional[int] = Field(None, description="预测等级")
+    actual_level: Optional[int] = Field(None, description="实际等级")
+    error: Optional[int] = Field(None, description="误差值")
+    is_correct: Optional[bool] = Field(None, description="预测是否正确")
+    
+    class Config:
+        # 自动转换类型
+        str_strip_whitespace = True
+        # 允许从int转换为str
+        coerce_numbers_to_str = True
 
 
 class PredictResultInitial(BaseModel):
     """初始预测结果模型"""
     month: str = Field(..., description="当前月份")
     next_month: str = Field(..., description="预测月份")
-    predicted_level: int = Field(..., description="预测等级")
-    reasoning: List[str] = Field(..., description="推理过程")
-    actual_level: int = Field(..., description="实际等级")
+    predicted_level: Optional[int] = Field(None, description="预测等级")
+    reasoning: List[str] = Field(default_factory=list, description="推理过程")
+    actual_level: Optional[int] = Field(None, description="实际等级")
+    
+    class Config:
+        str_strip_whitespace = True
+        coerce_numbers_to_str = True
 
 
 class RawResponse(BaseModel):
     """原始响应模型"""
-    next_month: str = Field(..., alias="next month", description="下一月份")
-    sales_level_in_the_next_month: int = Field(..., alias="sales level in the next month", description="下一月预测等级")
-    reasoning_of_the_sales_in_the_next_month: List[str] = Field(..., alias="reasoning of the sales in the next month", description="原始推理过程")
+    next_month: Optional[str] = Field(None, alias="next month", description="下一月份")
+    sales_level_in_the_next_month: Optional[int] = Field(None, alias="sales level in the next month", description="下一月预测等级")
+    reasoning_of_the_sales_in_the_next_month: List[str] = Field(default_factory=list, alias="reasoning of the sales in the next month", description="原始推理过程")
+    raw_response: Optional[str] = Field(None, description="原始响应字符串")
+    parse_error: Optional[bool] = Field(None, description="解析错误标志")
 
     class Config:
         populate_by_name = True
+        str_strip_whitespace = True
+        coerce_numbers_to_str = True
 
 
 class PredictResultWithReflection(BaseModel):
     """反思预测结果模型"""
     month: str = Field(..., description="当前月份")
     next_month: str = Field(..., description="预测月份")
-    predicted_level: int = Field(..., description="预测等级")
-    reasoning: List[str] = Field(..., description="推理过程")
-    actual_level: int = Field(..., description="实际等级")
-    raw_response: RawResponse = Field(..., description="原始响应对象")
+    predicted_level: Optional[int] = Field(None, description="预测等级")
+    reasoning: List[str] = Field(default_factory=list, description="推理过程")
+    actual_level: Optional[int] = Field(None, description="实际等级")
+    raw_response: Optional[RawResponse] = Field(None, description="原始响应对象")
+    
+    class Config:
+        str_strip_whitespace = True
+        coerce_numbers_to_str = True
 
 
 class PredictResultWithSales(BaseModel):
     """销量预测结果模型"""
     month: str = Field(..., description="当前月份")
     next_month: str = Field(..., description="预测月份")
-    predicted_level: int = Field(..., description="预测等级")
-    actual_level: int = Field(..., description="实际等级")
-    predicted_sales: float = Field(..., description="预测销量（日元）")
-    actual_sales: float = Field(..., description="实际销量（日元）")
-    actual_sales_from_level: float = Field(..., description="从等级转换的实际销量（日元）")
+    predicted_level: Optional[int] = Field(None, description="预测等级")
+    actual_level: Optional[int] = Field(None, description="实际等级")
+    predicted_sales: Optional[float] = Field(None, description="预测销量（日元）")
+    actual_sales: Optional[float] = Field(None, description="实际销量（日元）")
+    actual_sales_from_level: Optional[float] = Field(None, description="从等级转换的实际销量（日元）")
+    
+    class Config:
+        str_strip_whitespace = True
+        coerce_numbers_to_str = True
 
 
 class PredictionReport(BaseModel):

@@ -131,13 +131,12 @@ def generate_prediction_report(store_id: str) -> bool:
         
         print(f"执行命令: {' '.join(cmd)}")
         
-        # 执行预测脚本
+        # 执行预测脚本（不设置超时，因为预测可能需要很长时间）
         result = subprocess.run(
             cmd,
             cwd=PROJECT_ROOT,
             capture_output=True,
-            text=True,
-            timeout=600  # 10分钟超时
+            text=True
         )
         
         if result.returncode == 0:
@@ -149,9 +148,6 @@ def generate_prediction_report(store_id: str) -> bool:
             print(f"STDERR: {result.stderr}")
             return False
             
-    except subprocess.TimeoutExpired:
-        print(f"店铺 {store_id} 预测超时（超过10分钟）")
-        return False
     except Exception as e:
         print(f"店铺 {store_id} 预测报告生成异常: {e}")
         return False
@@ -170,6 +166,14 @@ def load_prediction_report(store_id: str, auto_generate: bool = True) -> Optiona
     """
     evaluation_path = PREDICTIONS_ROOT / f"{store_id}_evaluation.json"
     annual_report_path = PREDICTIONS_ROOT / f"{store_id}_annual_report.json"
+    
+    # 调试信息
+    print(f"[DEBUG] PREDICTIONS_ROOT: {PREDICTIONS_ROOT}")
+    print(f"[DEBUG] PREDICTIONS_ROOT exists: {PREDICTIONS_ROOT.exists()}")
+    print(f"[DEBUG] evaluation_path: {evaluation_path}")
+    print(f"[DEBUG] evaluation_path exists: {evaluation_path.exists()}")
+    print(f"[DEBUG] annual_report_path: {annual_report_path}")
+    print(f"[DEBUG] annual_report_path exists: {annual_report_path.exists()}")
     
     # 优先使用evaluation文件
     report_path = evaluation_path if evaluation_path.exists() else annual_report_path
@@ -236,19 +240,116 @@ def transform_report_format(raw_data: dict) -> dict:
     if raw_data.get("status") == "generating":
         return raw_data
     
+    # 辅助函数：确保字段为字符串类型
+    def ensure_str(value):
+        if value is None:
+            return None
+        return str(value)
+    
+    # 辅助函数：确保字段为整数类型
+    def ensure_int(value):
+        if value is None:
+            return None
+        try:
+            return int(value)
+        except (ValueError, TypeError):
+            return None
+    
+    # 辅助函数：确保字段为浮点数类型
+    def ensure_float(value):
+        if value is None:
+            return None
+        try:
+            return float(value)
+        except (ValueError, TypeError):
+            return None
+    
+    # 辅助函数：转换训练结果
+    def convert_train_result(item):
+        return {
+            "month": ensure_str(item.get("month")),
+            "next_month": ensure_str(item.get("next_month")),
+            "predicted_level": ensure_int(item.get("predicted_level")),
+            "actual_level": ensure_int(item.get("actual_level")),
+            "error": ensure_int(item.get("error")),
+            "is_correct": item.get("is_correct")
+        }
+    
+    # 辅助函数：转换初始预测结果
+    def convert_predict_initial(item):
+        return {
+            "month": ensure_str(item.get("month")),
+            "next_month": ensure_str(item.get("next_month")),
+            "predicted_level": ensure_int(item.get("predicted_level")),
+            "reasoning": item.get("reasoning", []),
+            "actual_level": ensure_int(item.get("actual_level"))
+        }
+    
+    # 辅助函数：转换反思预测结果
+    def convert_predict_reflection(item):
+        raw_resp = item.get("raw_response", {})
+        
+        # 处理raw_response
+        if isinstance(raw_resp, dict):
+            if raw_resp.get("parse_error"):
+                # 解析错误的情况
+                converted_raw = {
+                    "next_month": None,
+                    "sales_level_in_the_next_month": None,
+                    "reasoning_of_the_sales_in_the_next_month": [],
+                    "raw_response": raw_resp.get("raw_response", ""),
+                    "parse_error": True
+                }
+            else:
+                converted_raw = {
+                    "next_month": ensure_str(raw_resp.get("next month") or raw_resp.get("next_month")),
+                    "sales_level_in_the_next_month": ensure_int(raw_resp.get("sales level in the next month") or raw_resp.get("sales_level_in_the_next_month")),
+                    "reasoning_of_the_sales_in_the_next_month": raw_resp.get("reasoning of the sales in the next month", []) or raw_resp.get("reasoning_of_the_sales_in_the_next_month", []),
+                    "raw_response": raw_resp.get("raw_response"),
+                    "parse_error": raw_resp.get("parse_error", False)
+                }
+        else:
+            converted_raw = None
+        
+        return {
+            "month": ensure_str(item.get("month")),
+            "next_month": ensure_str(item.get("next_month")),
+            "predicted_level": ensure_int(item.get("predicted_level")),
+            "reasoning": item.get("reasoning", []),
+            "actual_level": ensure_int(item.get("actual_level")),
+            "raw_response": converted_raw
+        }
+    
+    # 辅助函数：转换销量预测结果
+    def convert_predict_sales(item):
+        return {
+            "month": ensure_str(item.get("month")),
+            "next_month": ensure_str(item.get("next_month")),
+            "predicted_level": ensure_int(item.get("predicted_level")),
+            "actual_level": ensure_int(item.get("actual_level")),
+            "predicted_sales": ensure_float(item.get("predicted_sales")),
+            "actual_sales": ensure_float(item.get("actual_sales")),
+            "actual_sales_from_level": ensure_float(item.get("actual_sales_from_level"))
+        }
+    
     # 检查是evaluation格式还是annual_report格式
     if "train_metrics" in raw_data and isinstance(raw_data["train_metrics"], dict):
-        # evaluation格式，直接使用
+        # evaluation格式，转换数据类型
+        train_results = [convert_train_result(item) for item in raw_data.get("train_results", [])]
+        predict_results_initial = [convert_predict_initial(item) for item in raw_data.get("predict_results_initial", [])]
+        predict_results_with_reflection = [convert_predict_reflection(item) for item in raw_data.get("predict_results_with_reflection", [])]
+        predict_results_with_sales = [convert_predict_sales(item) for item in raw_data.get("predict_results_with_sales", [])]
+        
         return {
             "shop_id": raw_data.get("shop_id", ""),
             "shop_name": raw_data.get("shop_name", ""),
             "train_metrics": raw_data.get("train_metrics", {}),
             "predict_initial_metrics": raw_data.get("predict_initial_metrics", {}),
             "predict_reflection_metrics": raw_data.get("predict_reflection_metrics", {}),
-            "train_results": raw_data.get("train_results", []),
-            "predict_results_initial": raw_data.get("predict_results_initial", []),
-            "predict_results_with_reflection": raw_data.get("predict_results_with_reflection", []),
-            "predict_results_with_sales": raw_data.get("predict_results_with_sales", [])
+            "train_results": train_results,
+            "predict_results_initial": predict_results_initial,
+            "predict_results_with_reflection": predict_results_with_reflection,
+            "predict_results_with_sales": predict_results_with_sales
         }
     
     # annual_report格式，需要转换
@@ -288,12 +389,12 @@ def transform_report_format(raw_data: dict) -> dict:
     }
     
     # 转换训练结果
-    train_results = raw_data.get("train_results", [])
+    train_results = [convert_train_result(item) for item in raw_data.get("train_results", [])]
     
     # 转换预测结果
     predict_results = raw_data.get("predict_results", {})
-    predict_results_initial = predict_results.get("initial", [])
-    predict_results_with_reflection = predict_results.get("with_reflection", [])
+    predict_results_initial = [convert_predict_initial(item) for item in predict_results.get("initial", [])]
+    predict_results_with_reflection = [convert_predict_reflection(item) for item in predict_results.get("with_reflection", [])]
     
     # 生成销量预测结果（如果有的话）
     predict_results_with_sales = []
