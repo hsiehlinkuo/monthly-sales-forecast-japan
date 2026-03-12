@@ -1,0 +1,60 @@
+# ================================
+# 统一依赖文件 - 固定版本
+# 包含API和预测模块的所有依赖
+# ================================
+
+# API框架
+fastapi==0.109.0
+uvicorn[standard]==0.27.0
+pydantic==2.5.3
+pydantic-core==2.14.6
+python-multipart==0.0.6
+
+# LangGraph工作流框架（任务1需要）
+langgraph==1.0.5
+langchain==1.2.3
+langchain-core==1.2.7
+langchain-openai==1.1.7
+langgraph-checkpoint==3.0.1
+
+# OpenAI API（任务1和任务2都需要）
+openai==2.15.0
+
+# 数据处理
+pandas==2.3.3
+numpy==1.26.4
+openpyxl==3.1.5
+
+# 环境变量管理
+python-dotenv==1.2.1
+
+# 机器学习
+scikit-learn==1.5.1
+
+# 可视化
+matplotlib==3.9.2
+seaborn==0.13.2
+
+# JSON处理
+jsonschema==4.26.0
+
+# ================================
+# 任务2：新店铺预测系统依赖
+# ================================
+
+# CLIP模型 - 使用transformers库支持SatCLIP
+torch==2.10.0
+torchvision==0.25.0
+transformers==5.3.0
+
+# FAISS向量检索
+faiss-cpu==1.13.2
+
+# 图像处理
+Pillow==10.4.0
+
+# HTTP请求
+requests==2.32.5
+
+# 进度条
+tqdm==4.66.5

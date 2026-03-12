@@ -1,12 +1,48 @@
 #!/bin/bash
 
+# 店铺销量预测系统 - 统一启动脚本
+
+set -e
+
 echo "=========================================="
-echo "店铺定位与销量预测系统 API - 启动"
+echo "店铺销量预测系统启动"
 echo "=========================================="
+
+# 检查.env文件
+if [ ! -f ".env" ]; then
+    echo "错误: .env文件不存在"
+    echo "请复制.env.example为.env并配置必要的环境变量"
+    exit 1
+fi
+
+# 加载环境变量
+set -a
+source .env
+set +a
+
+# 检查必需的环境变量
 echo ""
+echo "1. 检查环境变量..."
+required_vars=("MAPBOX_TOKEN" "OPENAI_API_KEY" "LLM_API_KEY")
+missing_vars=()
+
+for var in "${required_vars[@]}"; do
+    if [ -z "${!var}" ]; then
+        missing_vars+=("$var")
+    fi
+done
+
+if [ ${#missing_vars[@]} -gt 0 ]; then
+    echo "错误: 以下环境变量未设置:"
+    printf '  - %s\n' "${missing_vars[@]}"
+    echo "请在.env文件中配置这些变量"
+    exit 1
+fi
+echo "✓ 所有必需的环境变量已设置"
 
 # 检查Python版本
-echo "1. 检查Python环境..."
+echo ""
+echo "2. 检查Python环境..."
 if command -v python3 &> /dev/null; then
     python_version=$(python3 --version 2>&1)
     echo "✓ $python_version"
@@ -15,43 +51,80 @@ else
     exit 1
 fi
 
-# 检查是否安装了依赖
+# 检查虚拟环境
 echo ""
-echo "2. 检查依赖..."
-if python3 -c "import fastapi" 2>/dev/null; then
-    echo "✓ FastAPI已安装"
+echo "3. 检查虚拟环境..."
+if [ ! -d ".venv" ]; then
+    echo "警告: 虚拟环境不存在，正在创建..."
+    python3 -m venv .venv
+    source .venv/bin/activate
+    echo "正在安装依赖（首次运行）..."
+    pip install -r requirements.txt
 else
-    echo "⚠ FastAPI未安装，正在安装依赖..."
-    pip3 install -r api/requirements.txt
+    source .venv/bin/activate
+    echo "✓ 虚拟环境已激活"
+    
+    # 快速检查关键依赖
+    echo ""
+    echo "4. 检查关键依赖..."
+    missing_deps=0
+    
+    if ! python -c "import fastapi" 2>/dev/null; then
+        echo "⚠ FastAPI未安装"
+        missing_deps=1
+    fi
+    
+    if ! python -c "import torch" 2>/dev/null; then
+        echo "⚠ PyTorch未安装"
+        missing_deps=1
+    fi
+    
+    if [ $missing_deps -eq 1 ]; then
+        echo ""
+        read -p "是否安装缺失的依赖? (y/n) " -n 1 -r
+        echo
+        if [[ $REPLY =~ ^[Yy]$ ]]; then
+            pip install -r requirements.txt
+        else
+            echo "跳过依赖安装，继续启动..."
+        fi
+    else
+        echo "✓ 关键依赖已安装"
+    fi
 fi
 
 # 检查数据文件
 echo ""
-echo "3. 检查数据文件..."
-if [ -f "data/raw/traffic/matched_with_meshdata_results.csv" ]; then
-    echo "✓ 人流数据文件存在"
+echo "5. 检查数据文件..."
+if [ -f "data/TotalStoreDataTable.xlsx" ]; then
+    echo "✓ 数据文件存在"
 else
-    echo "⚠ 人流数据文件不存在（将使用示例数据）"
+    echo "⚠ 数据文件不存在"
 fi
 
-if [ -d "results/predictions" ] && [ "$(ls -A results/predictions/*.json 2>/dev/null)" ]; then
-    echo "✓ 预测报告文件存在"
+# 检查FAISS索引
+if [ -f "$FAISS_INDEX_PATH" ]; then
+    echo "✓ FAISS索引存在"
 else
-    echo "⚠ 预测报告文件不存在（部分接口可能无法使用）"
+    echo "⚠ FAISS索引文件不存在: $FAISS_INDEX_PATH"
+    echo "  任务2功能可能无法正常工作"
+    echo "  请运行: python scripts/build_vector_index.py"
 fi
 
 # 启动服务
 echo ""
 echo "=========================================="
-echo "启动服务..."
+echo "启动API服务..."
 echo "=========================================="
 echo ""
-echo "访问地址："
-echo "  - API文档: http://localhost:8000/docs"
-echo "  - 健康检查: http://localhost:8000/health"
+echo "访问地址:"
+echo "  - API文档: http://${API_HOST:-0.0.0.0}:${API_PORT:-8000}/docs"
+echo "  - 任务1: http://${API_HOST:-0.0.0.0}:${API_PORT:-8000}/api/v1/monthly"
+echo "  - 任务2: http://${API_HOST:-0.0.0.0}:${API_PORT:-8000}/api/v1/newstore"
 echo ""
 echo "按 Ctrl+C 停止服务"
+echo "=========================================="
 echo ""
 
 # 启动uvicorn
-python3 -m uvicorn api.main:app --reload --host 0.0.0.0 --port 8000
+python -m uvicorn api.main:app --host ${API_HOST:-0.0.0.0} --port ${API_PORT:-8000} --reload

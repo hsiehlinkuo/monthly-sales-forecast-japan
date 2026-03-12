@@ -1,0 +1,238 @@
+{
+  "info": {
+    "name": "店铺销量预测系统 API",
+    "description": "完整的 API 测试集合，包含任务1（月度销量预测）和任务2（新店铺预测）",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "version": "2.0.0"
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:8000",
+      "type": "string"
+    },
+    {
+      "key": "store_id",
+      "value": "330155",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "系统接口",
+      "item": [
+        {
+          "name": "根路径",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/",
+              "host": ["{{base_url}}"],
+              "path": [""]
+            },
+            "description": "获取系统基本信息和可用任务"
+          }
+        },
+        {
+          "name": "健康检查",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/health",
+              "host": ["{{base_url}}"],
+              "path": ["health"]
+            },
+            "description": "检查服务健康状态"
+          }
+        }
+      ]
+    },
+    {
+      "name": "任务1：月度销量预测",
+      "item": [
+        {
+          "name": "1. 获取所有店铺",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/monthly/stores",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "monthly", "stores"]
+            },
+            "description": "获取系统中所有可用的店铺列表"
+          }
+        },
+        {
+          "name": "2. 搜索店铺",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/monthly/stores/search?q=布施",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "monthly", "stores", "search"],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "布施",
+                  "description": "搜索关键词"
+                }
+              ]
+            },
+            "description": "根据关键词搜索店铺"
+          }
+        },
+        {
+          "name": "3. 获取单个店铺信息",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/monthly/stores/{{store_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "monthly", "stores", "{{store_id}}"]
+            },
+            "description": "根据店铺ID获取详细信息"
+          }
+        },
+        {
+          "name": "4. 获取预测报告",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/monthly/prediction/{{store_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "monthly", "prediction", "{{store_id}}"]
+            },
+            "description": "获取店铺的完整预测报告（如不存在会自动生成）"
+          }
+        },
+        {
+          "name": "5. 触发预测生成（异步）",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/monthly/prediction/{{store_id}}/generate",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "monthly", "prediction", "{{store_id}}", "generate"]
+            },
+            "description": "触发预测报告生成，后台异步执行"
+          }
+        },
+        {
+          "name": "6. 检查预测状态",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/monthly/prediction/{{store_id}}/status",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "monthly", "prediction", "{{store_id}}", "status"]
+            },
+            "description": "检查预测报告的生成状态"
+          }
+        },
+        {
+          "name": "7. 实时预测（直接调用）",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/monthly/prediction/{{store_id}}/predict-now?skip_train=true",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "monthly", "prediction", "{{store_id}}", "predict-now"],
+              "query": [
+                {
+                  "key": "skip_train",
+                  "value": "true",
+                  "description": "是否跳过训练阶段"
+                }
+              ]
+            },
+            "description": "直接调用LangGraph工作流进行实时预测"
+          }
+        },
+        {
+          "name": "8. 批量获取预测报告",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"storeIds\": [\"330155\", \"271122\", \"281092\"]\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/monthly/prediction/batch",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "monthly", "prediction", "batch"]
+            },
+            "description": "批量获取多个店铺的预测报告"
+          }
+        }
+      ]
+    },
+    {
+      "name": "任务2：新店铺预测",
+      "item": [
+        {
+          "name": "1. 新店铺销量预测",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"latitude\": 35.6762,\n  \"longitude\": 139.6503,\n  \"characteristics\": {\n    \"population\": 50000,\n    \"storeLocation\": \"商业\",\n    \"storeType\": \"1\",\n    \"complexFacilities\": \"有\",\n    \"parkingAvailable\": \"有\",\n    \"storefrontArea\": 120.5,\n    \"rent\": 500000\n  },\n  \"poiCounts\": {\n    \"office\": 150,\n    \"industrialLogistics\": 20,\n    \"educationCulture\": 30,\n    \"tourism\": 10,\n    \"retailDining\": 200\n  }\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/newstore/predict",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "newstore", "predict"]
+            },
+            "description": "为新店铺位置生成销量预测"
+          }
+        },
+        {
+          "name": "2. 健康检查",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/newstore/health",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "newstore", "health"]
+            },
+            "description": "检查新店铺预测服务的健康状态"
+          }
+        },
+        {
+          "name": "3. 获取候选店铺（开发中）",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/newstore/candidate-stores/商业",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "newstore", "candidate-stores", "商业"]
+            },
+            "description": "获取指定店舗立地类型的候选店铺列表（功能开发中）"
+          }
+        }
+      ]
+    }
+  ]
+}

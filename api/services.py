@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 import threading
+import asyncio
 from typing import List, Optional, Dict
 from datetime import datetime
 from pathlib import Path
@@ -36,6 +37,16 @@ PREDICTIONS_ROOT = RESULTS_ROOT / "predictions"
 # 用于跟踪正在生成的报告
 generating_reports = {}
 generating_lock = threading.Lock()
+
+# 导入任务1的API适配器
+try:
+    import sys
+    sys.path.insert(0, str(PROJECT_ROOT / "task1_monthly_prediction"))
+    from task1_monthly_prediction.api_adapter import run_prediction_async, quick_predict_async
+    TASK1_AVAILABLE = True
+except ImportError as e:
+    print(f"警告: 无法导入任务1模块: {e}")
+    TASK1_AVAILABLE = False
 
 
 # ==================== 数据加载辅助函数 ====================
@@ -103,7 +114,7 @@ def check_has_reflections(store_id: str) -> bool:
 
 def generate_prediction_report(store_id: str) -> bool:
     """
-    调用预测代码生成报告
+    调用预测代码生成报告 (通过subprocess,保持向后兼容)
     
     Args:
         store_id: 店铺ID
@@ -118,7 +129,7 @@ def generate_prediction_report(store_id: str) -> bool:
         # 构建命令
         cmd = [
             "python3",
-            "sales_prediction/run.py",
+            "task1_monthly_prediction/run.py",
             "--shop-id", store_id
         ]
         
@@ -150,6 +161,60 @@ def generate_prediction_report(store_id: str) -> bool:
             
     except Exception as e:
         print(f"店铺 {store_id} 预测报告生成异常: {e}")
+        return False
+
+
+async def generate_prediction_report_async(store_id: str) -> bool:
+    """
+    异步调用预测代码生成报告 (直接调用API适配器)
+    
+    Args:
+        store_id: 店铺ID
+    
+    Returns:
+        是否成功生成
+    """
+    if not TASK1_AVAILABLE:
+        print(f"任务1模块不可用，回退到subprocess方式")
+        # 在线程池中运行subprocess版本
+        loop = asyncio.get_event_loop()
+        return await loop.run_in_executor(None, generate_prediction_report, store_id)
+    
+    try:
+        # 检查是否有reflection文件
+        has_reflections = check_has_reflections(store_id)
+        
+        print(f"开始异步预测: 店铺 {store_id}")
+        if has_reflections:
+            print(f"店铺 {store_id} 已有reflection文件，跳过训练阶段")
+        else:
+            print(f"店铺 {store_id} 没有reflection文件，执行完整训练")
+        
+        # 直接调用API适配器
+        evaluation = await quick_predict_async(
+            shop_id=store_id,
+            skip_train=has_reflections
+        )
+        
+        if evaluation:
+            print(f"店铺 {store_id} 预测报告生成成功")
+            
+            # 保存evaluation文件
+            PREDICTIONS_DIR.mkdir(parents=True, exist_ok=True)
+            eval_path = PREDICTIONS_DIR / f"{store_id}_evaluation.json"
+            
+            with open(eval_path, "w", encoding="utf-8") as f:
+                json.dump(evaluation, f, ensure_ascii=False, indent=2, default=str)
+            
+            return True
+        else:
+            print(f"店铺 {store_id} 预测报告生成失败")
+            return False
+            
+    except Exception as e:
+        print(f"店铺 {store_id} 预测报告生成异常: {e}")
+        import traceback
+        traceback.print_exc()
         return False
 
 
