@@ -21,8 +21,8 @@ except ImportError:
 
 # ========================= LLM API 配置 =========================
 LLM_API_KEY = os.getenv("LLM_API_KEY") or os.getenv("OPENAI_API_KEY")
-LLM_BASE_URL = os.getenv("LLM_BASE_URL") or os.getenv("OPENAI_BASE_URL", "https://api.deepseek.com")
-LLM_MODEL = os.getenv("LLM_MODEL") or os.getenv("OPENAI_MODEL", "deepseek-chat")
+LLM_BASE_URL = os.getenv("LLM_BASE_URL") or os.getenv("OPENAI_BASE_URL")
+LLM_MODEL = os.getenv("LLM_MODEL") or os.getenv("OPENAI_MODEL")
 LLM_TEMPERATURE = 0.3
 
 if not LLM_API_KEY:
@@ -30,6 +30,20 @@ if not LLM_API_KEY:
         "LLM_API_KEY未设置。请在根目录.env文件中配置此变量。\n"
         "参考.env.example文件获取配置模板。\n"
         "可以设置 LLM_API_KEY 或 OPENAI_API_KEY"
+    )
+
+if not LLM_BASE_URL:
+    raise ValueError(
+        "LLM_BASE_URL未设置。请在根目录.env文件中配置此变量。\n"
+        "参考.env.example文件获取配置模板。\n"
+        "可以设置 LLM_BASE_URL 或 OPENAI_BASE_URL"
+    )
+
+if not LLM_MODEL:
+    raise ValueError(
+        "LLM_MODEL未设置。请在根目录.env文件中配置此变量。\n"
+        "参考.env.example文件获取配置模板。\n"
+        "可以设置 LLM_MODEL 或 OPENAI_MODEL"
     )
 
 # ========================= 路径配置 =========================

@@ -7,6 +7,10 @@ echo "============================================================"
 echo "启动API服务器（扩展超时配置）"
 echo "============================================================"
 
+# macOS OpenMP冲突修复（必需）
+export KMP_DUPLICATE_LIB_OK=TRUE
+echo "✓ 已设置 KMP_DUPLICATE_LIB_OK=TRUE"
+
 # 加载环境变量
 if [ -f .env ]; then
     echo "加载环境变量..."

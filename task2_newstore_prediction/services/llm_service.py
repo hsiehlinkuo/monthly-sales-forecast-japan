@@ -8,16 +8,17 @@ from ..models.store import SimilarStore
 class LLMPredictionService:
     """LLM预测服务"""
 
-    def __init__(self, api_key: str, base_url: str = "https://api.gptsapi.net/v1"):
+    def __init__(self, api_key: str, base_url: str, model: str):
         """
         初始化LLM客户端
 
         Args:
             api_key: OpenAI API密钥
             base_url: API基础URL
+            model: 使用的模型名称
         """
         self.client = OpenAI(api_key=api_key, base_url=base_url)
-        self.model = "gpt-4o"
+        self.model = model
 
     def _encode_image(self, image_path: str) -> str:
         """将图片编码为base64"""
@@ -168,12 +169,12 @@ class LLMPredictionService:
         poi_counts = new_store_attrs.get('poi_counts', {})
 
         prompt = f"""<Role>
-You are a senior store development and data analyst for Hokka Hokka Tei, a major bento take-out chain in Japan. You have over 10 years of experience in site selection, store performance analysis, and sales forecasting, and you understand how store location, surrounding POI structure, and physical store attributes combine to drive monthly average sales at the store level.
+You are a senior store development and data analyst for Hokka Hokka Tei, a major bento take-out chain in Japan. You have over 10 years of experience in site selection, store performance analysis, and sales forecasting, and you understand how store location, surrounding POI structure, and physical store attributes combine to drive monthly average sales revenue at the store level.
 </Role>
 
 <Inputs>
-1. Analog baseline — context-similar store's monthly average sales:
-{reference_store.avg_sales:.0f} units/month, representing the monthly average sales of an existing Hokka Hokka Tei store ({reference_store.store_name}) whose location context and physical attributes are broadly similar to the new store.
+1. Analog baseline — context-similar store's monthly average sales revenue:
+¥{reference_store.avg_sales:,.0f} JPY/month, representing the monthly average sales revenue (in Japanese Yen) of an existing Hokka Hokka Tei store ({reference_store.store_name}) whose location context and physical attributes are broadly similar to the new store.
 
 2. Context-similar store feature profile (JSON object):
 {{
@@ -219,13 +220,13 @@ You are a senior store development and data analyst for Hokka Hokka Tei, a major
 </Inputs>
 
 <Tasks>
-Your task is to predict the new store's monthly average sales, assuming it is a newly opened store with no historical sales.
+Your task is to predict the new store's monthly average sales revenue (in Japanese Yen), assuming it is a newly opened store with no historical sales.
 
 Use only the inputs above (analog baseline, JSON feature profile of two stores, and satellite images of two stores). Do not use any new-store historical sales or equivalent outcome variables as features, and do not use any external data, chain-wide averages, or web information.
 
 You may treat the analog baseline as contextual information for a broadly similar store and form your own judgment on whether the new store's expected performance is higher, lower, or similar, based on your overall interpretation of the location, surrounding environment, store attributes, and rent level.
 
-Combine the information in a way that is consistent with your professional experience, and arrive at a single forecast value. Avoid implausibly extreme changes that are not supported by the given evidence. Be explicit, in your reasoning, about why your forecast ends up above, below, or close to the analog baseline.
+Combine the information in a way that is consistent with your professional experience, and arrive at a single forecast value in Japanese Yen. Avoid implausibly extreme changes that are not supported by the given evidence. Be explicit, in your reasoning, about why your forecast ends up above, below, or close to the analog baseline.
 </Tasks>
 
 Your answer should strictly follow the provided template:
@@ -246,7 +247,7 @@ Your answer should strictly follow the provided template:
 - If one or both satellite images are missing, unreadable, or too ambiguous, you must explicitly treat them as "satellite evidence insufficient".
 - Provide reasoning in English, analyzing from multiple perspectives (location, POI structure, physical attributes, rent level, satellite imagery).
 - Each sentence in reasoning should focus on one specific analytical perspective.
-- The predicted value should be a single integer representing monthly average sales.
+- The predicted value should be a single integer in Japanese Yen (JPY), representing monthly average sales revenue.
 </Instruction>
 """
 

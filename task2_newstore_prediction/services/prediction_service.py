@@ -3,6 +3,7 @@ from datetime import datetime
 from typing import List
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from ..models.store import NewStoreRequest, StoreVector, PredictionResult
 from .satellite_service import SatelliteImageService
 from .clip_service import CLIPEmbeddingService
@@ -22,7 +23,8 @@ class NewStorePredictionService:
         self,
         mapbox_token: str,
         openai_api_key: str,
-        openai_base_url: str = "https://api.gptsapi.net/v1",
+        openai_base_url: str,
+        openai_model: str,
         faiss_index_path: str = "vector_db/faiss_index.faiss",
         metadata_path: str = "vector_db/store_metadata.csv"
     ):
@@ -30,7 +32,12 @@ class NewStorePredictionService:
         self.satellite_service = SatelliteImageService(mapbox_token)
         self.clip_service = CLIPEmbeddingService()
         self.faiss_service = FAISSVectorService(faiss_index_path, metadata_path)
-        self.llm_service = LLMPredictionService(openai_api_key, openai_base_url)
+        self.llm_service = LLMPredictionService(openai_api_key, openai_base_url, openai_model)
+        """初始化所有服务"""
+        self.satellite_service = SatelliteImageService(mapbox_token)
+        self.clip_service = CLIPEmbeddingService()
+        self.faiss_service = FAISSVectorService(faiss_index_path, metadata_path)
+        self.llm_service = LLMPredictionService(openai_api_key, openai_base_url, openai_model)
 
     def generate_store_id(self) -> str:
         """生成新店铺ID"""
@@ -311,6 +318,9 @@ class NewStorePredictionService:
             reasoning=combined_reasoning
         )
 
+        # 10. 保存预测结果到文件
+        self._save_prediction_result(result, request_data, satellite_image_path)
+
         return result
 
     def _parse_llm_output(self, llm_text: str) -> dict:
@@ -355,3 +365,106 @@ class NewStorePredictionService:
             print(f"原始输出: {llm_text[:500]}")
 
         return {}
+
+    def _save_prediction_result(self, result: PredictionResult, request_data: dict, satellite_image_path: str):
+        """
+        保存预测结果到JSON文件
+        
+        Args:
+            result: 预测结果对象
+            request_data: 转换后的请求数据（扁平化格式）
+            satellite_image_path: 卫星图路径
+        """
+        try:
+            # 创建results目录
+            results_dir = Path("results/task2_predictions")
+            results_dir.mkdir(parents=True, exist_ok=True)
+            
+            # 从扁平化数据重建结构化数据（直接使用request_data中的值）
+            characteristics = {
+                "population": request_data.get("population"),
+                "store_location": request_data.get("store_location"),
+                "store_type": request_data.get("store_type"),
+                "complex_facilities": request_data.get("complex_facilities"),
+                "parking": request_data.get("parking"),
+                "storefront_area": request_data.get("storefront_area"),
+                "rent": request_data.get("rent")
+            }
+            
+            # POI数据：request_data中的键是转换后的格式（带下划线）
+            poi_counts_raw = request_data.get("poi_counts", {})
+            poi_counts = {
+                "office": poi_counts_raw.get("office", 0),
+                "industrial_logistics": poi_counts_raw.get("industrial_logistics", 0),
+                "education_culture": poi_counts_raw.get("education_culture", 0),
+                "tourism": poi_counts_raw.get("tourism", 0),
+                "retail_dining": poi_counts_raw.get("retail_dining", 0)
+            }
+            
+            # 构建保存数据
+            save_data = {
+                "prediction_info": {
+                    "store_id": result.new_store_id,
+                    "prediction_time": datetime.now().isoformat(),
+                    "satellite_image": satellite_image_path
+                },
+                "input_data": {
+                    "location": {
+                        "latitude": request_data.get("lat"),
+                        "longitude": request_data.get("lon")
+                    },
+                    "characteristics": characteristics,
+                    "poi_counts": poi_counts
+                },
+                "prediction_results": {
+                    "top1_prediction": float(result.top1_prediction),
+                    "top2_avg": float(result.top2_avg),
+                    "top3_avg": float(result.top3_avg),
+                    "top4_avg": float(result.top4_avg),
+                    "top5_avg": float(result.top5_avg)
+                },
+                "similar_stores": [
+                    {
+                        "rank": i + 1,
+                        "store_id": store.store_id,
+                        "store_name": store.store_name,
+                        "similarity_score": float(store.similarity_score),
+                        "actual_avg_sales": float(store.avg_sales),
+                        "predicted_sales": float(store.predicted_sales) if store.predicted_sales else None,
+                        "location": {
+                            "store_location": store.store_location,
+                            "store_type": store.store_type,
+                            "population": store.population
+                        },
+                        "attributes": {
+                            "complex_facilities": store.complex_facilities,
+                            "parking": store.parking,
+                            "storefront_area": float(store.storefront_area) if store.storefront_area else None,
+                            "rent": float(store.rent) if store.rent else None
+                        },
+                        "poi_counts": {
+                            "office": store.poi_office,
+                            "industrial": store.poi_industrial,
+                            "education": store.poi_education,
+                            "retail": store.poi_retail,
+                            "tourism": store.poi_tourism
+                        }
+                    }
+                    for i, store in enumerate(result.similar_stores)
+                ],
+                "reasoning": result.reasoning
+            }
+            
+            # 保存到文件
+            output_file = results_dir / f"{result.new_store_id}.json"
+            with open(output_file, 'w', encoding='utf-8') as f:
+                json.dump(save_data, f, ensure_ascii=False, indent=2)
+            
+            print(f"\n✓ 预测结果已保存: {output_file}")
+            
+        except Exception as e:
+            print(f"\n⚠️  保存预测结果失败: {e}")
+            import traceback
+            traceback.print_exc()
+            # 不抛出异常，避免影响主流程
+

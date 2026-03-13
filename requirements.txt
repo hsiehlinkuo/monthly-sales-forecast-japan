@@ -6,8 +6,7 @@
 # API框架
 fastapi==0.109.0
 uvicorn[standard]==0.27.0
-pydantic==2.5.3
-pydantic-core==2.14.6
+pydantic>=2.7.4,<3.0.0
 python-multipart==0.0.6
 
 # LangGraph工作流框架（任务1需要）

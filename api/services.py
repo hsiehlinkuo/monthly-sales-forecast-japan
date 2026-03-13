@@ -504,11 +504,16 @@ def search_stores(keyword: str) -> List[Store]:
     keyword_lower = keyword.lower()
     
     for store_data in shop_info.values():
-        # 搜索店铺ID、名称、地址、城市
-        if (keyword_lower in store_data.get("storeId", "").lower() or
-            keyword_lower in store_data.get("storeName", "").lower() or
-            keyword_lower in store_data.get("address", "").lower() or
-            keyword_lower in store_data.get("city", "").lower()):
+        # 搜索店铺ID、名称、地址、城市（处理None值）
+        store_id = store_data.get("storeId") or ""
+        store_name = store_data.get("storeName") or ""
+        address = store_data.get("address") or ""
+        city = store_data.get("city") or ""
+        
+        if (keyword_lower in store_id.lower() or
+            keyword_lower in store_name.lower() or
+            keyword_lower in address.lower() or
+            keyword_lower in city.lower()):
             results.append(Store(**store_data))
     
     return results

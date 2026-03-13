@@ -2,6 +2,22 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from datetime import datetime
 import uvicorn
+from pathlib import Path
+from dotenv import load_dotenv
+import os
+
+# 加载根目录的.env文件（在导入routers之前）
+root_env = Path(__file__).resolve().parent.parent / ".env"
+if root_env.exists():
+    load_dotenv(root_env)
+    print(f"✓ 已加载环境变量文件: {root_env}")
+else:
+    print(f"⚠ 未找到环境变量文件: {root_env}")
+
+# macOS OpenMP冲突修复（必须在导入torch等库之前设置）
+if not os.getenv("KMP_DUPLICATE_LIB_OK"):
+    os.environ["KMP_DUPLICATE_LIB_OK"] = "TRUE"
+    print("✓ 已设置 KMP_DUPLICATE_LIB_OK=TRUE（修复macOS OpenMP冲突）")
 
 from .routers import task1_monthly, task2_newstore
 

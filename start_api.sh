@@ -8,6 +8,9 @@ echo "=========================================="
 echo "店铺销量预测系统启动"
 echo "=========================================="
 
+# macOS OpenMP冲突修复（必需）
+export KMP_DUPLICATE_LIB_OK=TRUE
+
 # 检查.env文件
 if [ ! -f ".env" ]; then
     echo "错误: .env文件不存在"
@@ -79,6 +82,11 @@ else
         missing_deps=1
     fi
     
+    if ! python -c "import langgraph" 2>/dev/null; then
+        echo "⚠ langgraph未安装（任务1预测功能需要）"
+        missing_deps=1
+    fi
+    
     if [ $missing_deps -eq 1 ]; then
         echo ""
         read -p "是否安装缺失的依赖? (y/n) " -n 1 -r
@@ -87,6 +95,7 @@ else
             pip install -r requirements.txt
         else
             echo "跳过依赖安装，继续启动..."
+            echo "注意: 缺少依赖可能导致部分功能不可用"
         fi
     else
         echo "✓ 关键依赖已安装"
