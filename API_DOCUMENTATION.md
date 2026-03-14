@@ -277,8 +277,13 @@ GET /api/v1/newstore/predictions?limit=10&offset=0
 ```
 
 **参数**:
-- `limit` (可选): 返回数量，默认10
+- `limit` (可选): 返回数量，默认10，范围1-100
 - `offset` (可选): 偏移量，默认0
+
+**注意**: 
+- 参数必须提供值，如 `?limit=10&offset=0`
+- 不要使用空参数如 `?limit&offset`（会导致422错误）
+- 可以完全省略参数使用默认值
 
 **响应示例**:
 ```json
