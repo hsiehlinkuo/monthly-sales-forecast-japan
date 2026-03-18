@@ -27,6 +27,7 @@ Thumbs.db
 data/raw/
 data/processed/
 results/
+images/new_store/
 
 # Logs
 *.log

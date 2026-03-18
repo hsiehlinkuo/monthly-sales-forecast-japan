@@ -1,4 +1,4 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 from task2_newstore_prediction.models.store import NewStoreRequest, PredictionResult
 from task2_newstore_prediction.utils.converter import convert_frontend_to_backend
 import os
@@ -154,12 +154,15 @@ async def get_prediction_result(store_id: str):
 
 
 @router.get("/predictions")
-async def list_prediction_results(limit: int = 10, offset: int = 0):
+async def list_prediction_results(
+    limit: int = Query(default=10, ge=1, le=100, description="返回数量限制"),
+    offset: int = Query(default=0, ge=0, description="偏移量")
+):
     """
     获取所有预测结果列表
     
     Args:
-        limit: 返回数量限制（默认10）
+        limit: 返回数量限制（默认10，范围1-100）
         offset: 偏移量（默认0）
         
     Returns:
@@ -174,6 +177,8 @@ async def list_prediction_results(limit: int = 10, offset: int = 0):
         if not results_dir.exists():
             return {
                 "total": 0,
+                "limit": limit,
+                "offset": offset,
                 "predictions": []
             }
         

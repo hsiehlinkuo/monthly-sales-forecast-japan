@@ -27,12 +27,19 @@ from .models import (
     PredictResultWithSales
 )
 
-# 项目根目录
+# 项目根目录 - 使用绝对路径确保在任何工作目录下都能正确找到
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DATA_ROOT = PROJECT_ROOT / "data"
 RESULTS_ROOT = PROJECT_ROOT / "results"
 REFLECTIONS_ROOT = RESULTS_ROOT / "reflections"
 PREDICTIONS_ROOT = RESULTS_ROOT / "predictions"
+
+# 确保目录存在
+PREDICTIONS_ROOT.mkdir(parents=True, exist_ok=True)
+REFLECTIONS_ROOT.mkdir(parents=True, exist_ok=True)
+
+print(f"[INFO] PROJECT_ROOT: {PROJECT_ROOT}")
+print(f"[INFO] PREDICTIONS_ROOT: {PREDICTIONS_ROOT}")
 
 # 用于跟踪正在生成的报告
 generating_reports = {}
@@ -103,13 +110,44 @@ def load_shop_info() -> dict:
 
 
 def check_has_reflections(store_id: str) -> bool:
-    """检查店铺是否已有reflection文件"""
+    """
+    检查店铺是否已有完整的reflection文件
+    
+    完整的reflection文件应该覆盖所有训练月份（23个月：202204-202402）
+    每个月份应该有以下文件之一：
+    - {store_id}_{month}_reflection.json（预测错误，有反思）
+    - {store_id}_{month}_true.json（预测正确，无需反思）
+    
+    如果任何月份缺少这两种文件，说明训练不完整，需要从头开始
+    """
     if not REFLECTIONS_ROOT.exists():
         return False
     
-    # 检查是否有该店铺的reflection文件
-    reflection_files = list(REFLECTIONS_ROOT.glob(f"{store_id}_*_reflection.json"))
-    return len(reflection_files) > 0
+    # 训练月份列表（与task1_monthly_prediction/config.py保持一致）
+    TRAIN_MONTHS = [
+        "202204", "202205", "202206", "202207", "202208", "202209",
+        "202210", "202211", "202212", "202301", "202302", "202303",
+        "202304", "202305", "202306", "202307", "202308", "202309",
+        "202310", "202311", "202312", "202401", "202402"
+    ]
+    
+    missing_months = []
+    
+    # 检查每个训练月份是否都有对应的reflection或true文件
+    for month in TRAIN_MONTHS:
+        reflection_file = REFLECTIONS_ROOT / f"{store_id}_{month}_reflection.json"
+        true_file = REFLECTIONS_ROOT / f"{store_id}_{month}_true.json"
+        
+        if not reflection_file.exists() and not true_file.exists():
+            missing_months.append(month)
+    
+    if missing_months:
+        print(f"店铺 {store_id} 缺少 {len(missing_months)} 个月的训练记录: {missing_months[:5]}{'...' if len(missing_months) > 5 else ''}")
+        print(f"  → 需要完整训练")
+        return False
+    
+    print(f"店铺 {store_id} 有完整的训练记录（{len(TRAIN_MONTHS)}个月），可以跳过训练")
+    return True
 
 
 def generate_prediction_report(store_id: str) -> bool:
@@ -200,8 +238,8 @@ async def generate_prediction_report_async(store_id: str) -> bool:
             print(f"店铺 {store_id} 预测报告生成成功")
             
             # 保存evaluation文件
-            PREDICTIONS_DIR.mkdir(parents=True, exist_ok=True)
-            eval_path = PREDICTIONS_DIR / f"{store_id}_evaluation.json"
+            PREDICTIONS_ROOT.mkdir(parents=True, exist_ok=True)
+            eval_path = PREDICTIONS_ROOT / f"{store_id}_evaluation.json"
             
             with open(eval_path, "w", encoding="utf-8") as f:
                 json.dump(evaluation, f, ensure_ascii=False, indent=2, default=str)
@@ -229,74 +267,75 @@ def load_prediction_report(store_id: str, auto_generate: bool = True) -> Optiona
     Returns:
         预测报告数据，如果失败返回None
     """
-    evaluation_path = PREDICTIONS_ROOT / f"{store_id}_evaluation.json"
-    annual_report_path = PREDICTIONS_ROOT / f"{store_id}_annual_report.json"
-    
-    # 调试信息
-    print(f"[DEBUG] PREDICTIONS_ROOT: {PREDICTIONS_ROOT}")
-    print(f"[DEBUG] PREDICTIONS_ROOT exists: {PREDICTIONS_ROOT.exists()}")
-    print(f"[DEBUG] evaluation_path: {evaluation_path}")
-    print(f"[DEBUG] evaluation_path exists: {evaluation_path.exists()}")
-    print(f"[DEBUG] annual_report_path: {annual_report_path}")
-    print(f"[DEBUG] annual_report_path exists: {annual_report_path.exists()}")
-    
-    # 优先使用evaluation文件
-    report_path = evaluation_path if evaluation_path.exists() else annual_report_path
-    
-    # 如果报告存在，直接加载
-    if report_path.exists():
-        try:
-            with open(report_path, 'r', encoding='utf-8') as f:
-                data = json.load(f)
-                return transform_report_format(data)
-        except Exception as e:
-            print(f"加载预测报告失败 {store_id}: {e}")
-            # 如果加载失败，尝试重新生成
-            if auto_generate:
-                print(f"尝试重新生成报告...")
-            else:
-                return None
-    
-    # 如果报告不存在且允许自动生成
-    if auto_generate:
-        # 检查是否正在生成
-        with generating_lock:
-            if store_id in generating_reports:
-                # 正在生成中，返回状态信息
-                return {
-                    "shop_id": store_id,
-                    "shop_name": "生成中...",
-                    "status": "generating",
-                    "message": "预测报告正在生成中，请稍后再试"
-                }
-            
-            # 标记为正在生成
-            generating_reports[store_id] = datetime.now()
+    try:
+        evaluation_path = PREDICTIONS_ROOT / f"{store_id}_evaluation.json"
+        annual_report_path = PREDICTIONS_ROOT / f"{store_id}_annual_report.json"
         
-        try:
-            # 生成报告
-            print(f"店铺 {store_id} 的预测报告不存在，开始生成...")
-            success = generate_prediction_report(store_id)
-            
-            if success:
-                # 重新加载生成的报告
-                if report_path.exists():
-                    with open(report_path, 'r', encoding='utf-8') as f:
-                        data = json.load(f)
-                        return transform_report_format(data)
+        # 优先使用evaluation文件
+        report_path = evaluation_path if evaluation_path.exists() else annual_report_path
+        
+        # 如果报告存在，直接加载
+        if report_path.exists():
+            try:
+                with open(report_path, 'r', encoding='utf-8') as f:
+                    data = json.load(f)
+                    return transform_report_format(data)
+            except Exception as e:
+                print(f"加载预测报告失败 {store_id}: {e}")
+                import traceback
+                traceback.print_exc()
+                # 如果加载失败，尝试重新生成
+                if auto_generate:
+                    print(f"尝试重新生成报告...")
                 else:
-                    print(f"报告生成成功但文件不存在: {report_path}")
                     return None
-            else:
-                print(f"店铺 {store_id} 预测报告生成失败")
-                return None
-                
-        finally:
-            # 移除生成标记
+        
+        # 如果报告不存在且允许自动生成
+        if auto_generate:
+            # 检查是否正在生成
             with generating_lock:
-                generating_reports.pop(store_id, None)
-    
-    return None
+                if store_id in generating_reports:
+                    # 正在生成中，返回状态信息
+                    return {
+                        "shop_id": store_id,
+                        "shop_name": "生成中...",
+                        "status": "generating",
+                        "message": "预测报告正在生成中，请稍后再试"
+                    }
+                
+                # 标记为正在生成
+                generating_reports[store_id] = datetime.now()
+            
+            try:
+                # 生成报告
+                print(f"店铺 {store_id} 的预测报告不存在，开始生成...")
+                success = generate_prediction_report(store_id)
+                
+                if success:
+                    # 重新加载生成的报告
+                    if report_path.exists():
+                        with open(report_path, 'r', encoding='utf-8') as f:
+                            data = json.load(f)
+                            return transform_report_format(data)
+                    else:
+                        print(f"报告生成成功但文件不存在: {report_path}")
+                        return None
+                else:
+                    print(f"店铺 {store_id} 预测报告生成失败")
+                    return None
+                    
+            finally:
+                # 移除生成标记
+                with generating_lock:
+                    generating_reports.pop(store_id, None)
+        
+        return None
+        
+    except Exception as e:
+        print(f"load_prediction_report异常 {store_id}: {e}")
+        import traceback
+        traceback.print_exc()
+        return None
 
 
 def transform_report_format(raw_data: dict) -> dict:
@@ -397,6 +436,28 @@ def transform_report_format(raw_data: dict) -> dict:
             "actual_sales_from_level": ensure_float(item.get("actual_sales_from_level"))
         }
     
+    # 辅助函数：填充空的metrics
+    def fill_empty_metrics(metrics_dict):
+        """如果metrics是空字典，填充默认值"""
+        if not metrics_dict or not isinstance(metrics_dict, dict) or len(metrics_dict) == 0:
+            return {
+                "count": 0,
+                "qwk": 0.0,
+                "accuracy": 0.0,
+                "mae": 0.0,
+                "mape": 0.0,
+                "wmape": 0.0
+            }
+        # 确保所有必需字段都存在
+        return {
+            "count": metrics_dict.get("count", 0),
+            "qwk": metrics_dict.get("qwk", 0.0),
+            "accuracy": metrics_dict.get("accuracy", 0.0),
+            "mae": metrics_dict.get("mae", 0.0),
+            "mape": metrics_dict.get("mape", 0.0),
+            "wmape": metrics_dict.get("wmape", 0.0)
+        }
+    
     # 检查是evaluation格式还是annual_report格式
     if "train_metrics" in raw_data and isinstance(raw_data["train_metrics"], dict):
         # evaluation格式，转换数据类型
@@ -408,9 +469,9 @@ def transform_report_format(raw_data: dict) -> dict:
         return {
             "shop_id": raw_data.get("shop_id", ""),
             "shop_name": raw_data.get("shop_name", ""),
-            "train_metrics": raw_data.get("train_metrics", {}),
-            "predict_initial_metrics": raw_data.get("predict_initial_metrics", {}),
-            "predict_reflection_metrics": raw_data.get("predict_reflection_metrics", {}),
+            "train_metrics": fill_empty_metrics(raw_data.get("train_metrics", {})),
+            "predict_initial_metrics": fill_empty_metrics(raw_data.get("predict_initial_metrics", {})),
+            "predict_reflection_metrics": fill_empty_metrics(raw_data.get("predict_reflection_metrics", {})),
             "train_results": train_results,
             "predict_results_initial": predict_results_initial,
             "predict_results_with_reflection": predict_results_with_reflection,
@@ -505,10 +566,10 @@ def search_stores(keyword: str) -> List[Store]:
     
     for store_data in shop_info.values():
         # 搜索店铺ID、名称、地址、城市（处理None值）
-        store_id = store_data.get("storeId") or ""
-        store_name = store_data.get("storeName") or ""
-        address = store_data.get("address") or ""
-        city = store_data.get("city") or ""
+        store_id = str(store_data.get("storeId") or "")
+        store_name = str(store_data.get("storeName") or "")
+        address = str(store_data.get("address") or "")
+        city = str(store_data.get("city") or "")
         
         if (keyword_lower in store_id.lower() or
             keyword_lower in store_name.lower() or

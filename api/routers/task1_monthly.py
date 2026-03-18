@@ -38,13 +38,20 @@ async def get_prediction(store_id: str):
     - 如果报告不存在，自动生成（可能需要几分钟）
     - 如果正在生成中，返回状态信息
     """
-    from api.services import get_prediction_report
-    report = get_prediction_report(store_id)
+    try:
+        from api.services import get_prediction_report
+        report = get_prediction_report(store_id)
 
-    if not report:
-        raise HTTPException(status_code=404, detail=f"店铺 {store_id} 的预测报告不存在且生成失败")
+        if not report:
+            raise HTTPException(status_code=404, detail=f"店铺 {store_id} 的预测报告不存在且生成失败")
 
-    return report
+        return report
+    except HTTPException:
+        raise
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail=f"获取预测报告失败: {str(e)}")
 
 
 @router.post("/prediction/batch")
