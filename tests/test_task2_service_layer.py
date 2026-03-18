@@ -163,6 +163,31 @@ class Task2ServiceLayerTests(unittest.IsolatedAsyncioTestCase):
         self.assertGreater(resp.top1_prediction, 0)
         self.assertGreaterEqual(len(resp.similar_stores), 1)
 
+    async def test_predict_new_store_api_force_mock_predict(self):
+        req = NewStoreRequest(
+            latitude=35.0,
+            longitude=139.0,
+            characteristics={
+                "population": 1000,
+                "storeLocation": "商业",
+                "storeType": "1",
+                "complexFacilities": "有",
+                "parkingAvailable": "有",
+                "storefrontArea": 100,
+                "rent": 200000,
+            },
+            poiCounts={},
+        )
+
+        def _should_not_call():
+            raise AssertionError("get_service should not be called when force mock is enabled")
+
+        with patch.dict(os.environ, {"NEWSTORE_FORCE_MOCK_PREDICT": "true"}):
+            resp = await task2_service.predict_new_store_api(req, get_service=_should_not_call)
+
+        self.assertGreater(resp.top1_prediction, 0)
+        self.assertGreaterEqual(len(resp.similar_stores), 1)
+
     def test_get_candidate_stores_payload_degraded(self):
         def _raise_503():
             raise HTTPException(status_code=503, detail="init failed")

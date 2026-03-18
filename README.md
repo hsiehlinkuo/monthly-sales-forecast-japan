@@ -32,10 +32,15 @@ MAPBOX_TOKEN=your_mapbox_token_here
 # OpenAI API配置
 OPENAI_API_KEY=your_openai_api_key_here
 OPENAI_BASE_URL=https://api.gptsapi.net/v1
+OPENAI_MODEL=gpt-5.4
 
 # FAISS索引路径
 FAISS_INDEX_PATH=vector_db/faiss_index.faiss
 METADATA_PATH=vector_db/store_metadata.csv
+
+# 发布应急开关（可选）
+# true 时 Task2 /predict 强制返回 mock 结果，不走重型链路
+NEWSTORE_FORCE_MOCK_PREDICT=false
 ```
 
 ### 3. 启动API服务

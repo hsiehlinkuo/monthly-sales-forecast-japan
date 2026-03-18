@@ -107,3 +107,6 @@ All tests must pass before merging new changes.
   - health payload includes `warmup` status snapshot (`state/attempts/error/timestamps`)
   - health payload includes `latest_prediction_metrics` with stage timings (`download_satellite`, `image_embedding`, `faiss_search`, `llm_predict`, etc.)
   - optional startup warmup via `TASK2_WARMUP_ON_STARTUP=true`
+- Added release fallback switch:
+  - `NEWSTORE_FORCE_MOCK_PREDICT=true` forces `/api/v1/newstore/predict` to return mock data
+    without touching CLIP/FAISS/LLM heavy链路（用于发布应急降级）。

@@ -39,6 +39,10 @@ def _allow_mock_fallback() -> bool:
     return os.getenv("NEWSTORE_ALLOW_MOCK_FALLBACK", "false").lower() == "true"
 
 
+def _force_mock_predict() -> bool:
+    return os.getenv("NEWSTORE_FORCE_MOCK_PREDICT", "false").lower() == "true"
+
+
 def _to_prediction_api_response(result) -> NewStorePredictionAPIResponse:
     similar_stores = [
         SimilarStoreAPI(
@@ -65,6 +69,10 @@ async def predict_new_store_api(
     """
     任务2预测入口（供service wrapper调用）。
     """
+    if _force_mock_predict():
+        log_warning("[API] NEWSTORE_FORCE_MOCK_PREDICT=true，跳过真实预测，返回模拟结果")
+        return generate_mock_prediction()
+
     log_info(f"[API] 收到预测请求，storeLocation={request.characteristics.storeLocation}")
     try:
         service = get_service()
