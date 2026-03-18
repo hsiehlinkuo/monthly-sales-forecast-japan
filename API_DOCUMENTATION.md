@@ -165,6 +165,102 @@ POST /api/v1/monthly/prediction/{store_id}/predict-now?skip_train=true
 }
 ```
 
+### 1.9 Task1 运行总览（治理聚合）
+
+```
+GET /api/v1/monthly/runs/overview?scan_limit=100&shop_id=330155
+```
+
+**说明**:
+- 返回聚合视角的治理数据：运行状态分布、最新失败阶段、关键阶段耗时
+- `scan_limit` 表示最多扫描最近多少个 run 参与统计
+- 可选 `shop_id` 过滤
+
+**响应示例**:
+```json
+{
+  "scan_limit": 100,
+  "shop_id_filter": "330155",
+  "total_runs": 8,
+  "status_counts": {
+    "completed": 6,
+    "running": 1,
+    "failed": 1,
+    "unknown": 0
+  },
+  "latest_run": { "run_id": "task1_20260318_151000_ab12cd34" },
+  "latest_failed_run": {
+    "run_id": "task1_20260318_145500_ef56ab78",
+    "failed_stage": "train_predict",
+    "failed_error": "llm timeout"
+  },
+  "key_stage_metrics": {
+    "train_predict": { "samples": 8, "avg_sec": 1.92, "p95_sec": 3.11, "max_sec": 3.11 }
+  },
+  "active_prediction_jobs": []
+}
+```
+
+### 1.10 Task1 单页看板数据（治理聚合）
+
+```
+GET /api/v1/monthly/runs/dashboard?scan_limit=200&recent_limit=20&shop_id=330155
+```
+
+**说明**:
+- 返回用于前端单页展示的数据结构：`overview + timeline + failure_summary`
+- `timeline` 默认返回最近 `recent_limit` 次运行
+- `failure_summary` 返回最近失败运行摘要（含失败阶段与错误）
+
+### 1.11 查看 Task1 运行记录（治理）
+
+```
+GET /api/v1/monthly/runs?limit=20&offset=0&shop_id=330155
+```
+
+**说明**:
+- 返回并行执行器生成的 `run_id` 列表
+- 可按 `shop_id` 过滤
+
+**响应示例**:
+```json
+{
+  "total": 1,
+  "limit": 20,
+  "offset": 0,
+  "runs": [
+    {
+      "run_id": "task1_20260318_151000_ab12cd34",
+      "created_at": "2026-03-18T15:10:00",
+      "updated_at": "2026-03-18T15:10:21",
+      "shop_id": "330155",
+      "shop_name": "蒲田店",
+      "mode": "parallel",
+      "status": "completed",
+      "stage_count": 9,
+      "completed_stage_count": 9
+    }
+  ]
+}
+```
+
+### 1.12 查看运行快照（manifest / progress / events / checkpoints）
+
+```
+GET /api/v1/monthly/runs/{run_id}/manifest
+GET /api/v1/monthly/runs/{run_id}/progress
+GET /api/v1/monthly/runs/{run_id}/events?limit=200&offset=0
+GET /api/v1/monthly/runs/{run_id}/checkpoints
+GET /api/v1/monthly/runs/{run_id}/checkpoints/{stage}
+```
+
+**用途**:
+- `manifest`: 运行参数、模型与代码版本快照
+- `progress`: 各阶段状态与耗时
+- `events`: 结构化事件流（可用于排障）
+- `checkpoints`: 可恢复断点列表
+- `checkpoints/{stage}`: 指定阶段状态快照
+
 ---
 
 ## 任务2：新店铺预测
@@ -317,9 +413,46 @@ GET /api/v1/newstore/health
 {
   "status": "healthy",
   "faiss_loaded": true,
-  "faiss_index_size": 102
+  "faiss_index_size": 102,
+  "service_initialized": true,
+  "warmup": {
+    "state": "succeeded",
+    "attempts": 1,
+    "error": null,
+    "started_at": "2026-03-18T15:10:00",
+    "finished_at": "2026-03-18T15:10:04",
+    "service_initialized": true
+  },
+  "latest_prediction_metrics": {
+    "status": "success",
+    "total_ms": 2310.5,
+    "stage_ms": {
+      "download_satellite": 512.3,
+      "image_embedding": 240.7,
+      "faiss_search": 35.6,
+      "llm_predict": 1360.2
+    }
+  }
 }
 ```
+
+### 2.5 运行时状态（观测）
+
+```
+GET /api/v1/newstore/runtime
+```
+
+**说明**: 返回 Task2 的运行时快照（是否已初始化、预热状态、最近一次预测阶段耗时）。
+
+### 2.6 手动预热（可选）
+
+```
+POST /api/v1/newstore/warmup?force=false
+```
+
+**说明**:
+- `force=false`：已预热成功时不会重复触发
+- `force=true`：强制再次触发后台预热
 
 ---
 

@@ -76,13 +76,13 @@ METADATA_PATH=vector_db/store_metadata.csv
 │   └── store_metadata.csv
 │
 ├── docs/                         # 文档
-│   ├── task1/                    # 任务1文档
-│   └── task2/                    # 任务2文档
+│   ├── ENVIRONMENT_SETUP.md      # 环境配置说明
+│   ├── STARTUP_SCRIPTS.md        # 启动脚本说明
+│   └── API_SMOKE_CHECKLIST.md    # API冒烟检查清单
 │
 ├── scripts/                      # 脚本工具
-│   ├── build_faiss_index.py      # 构建FAISS索引
-│   ├── test_task1_api.py         # 测试任务1 API
-│   └── test_task2_api.py         # 测试任务2 API
+│   ├── build_vector_index.py     # 构建FAISS索引
+│   └── smoke_api_checks.py       # API冒烟检查
 │
 ├── requirements.txt              # 统一依赖
 ├── start_api.sh                  # 启动脚本
@@ -99,7 +99,7 @@ METADATA_PATH=vector_db/store_metadata.csv
 - LLM预测
 - 结果评估与反思
 
-详见：[docs/task1/README.md](docs/task1/README.md)
+详见：[TASK1_REFACTOR_GUIDE.md](./TASK1_REFACTOR_GUIDE.md)
 
 ### 任务2：新店铺预测
 
@@ -109,14 +109,13 @@ METADATA_PATH=vector_db/store_metadata.csv
 - FAISS相似度检索（相同店舗立地）
 - LLM多轮预测（Top5相似店铺）
 
-详见：[docs/task2/README.md](docs/task2/README.md)
+详见：[TASK2_REFACTOR_GUIDE.md](./TASK2_REFACTOR_GUIDE.md)
 
 ## 📖 API 文档
 
 ### 完整文档
 - **[API 完整文档](./API_DOCUMENTATION.md)** - 详细的 API 参考手册
-- **[快速参考指南](./API_QUICK_REFERENCE.md)** - 快速上手指南
-- **[前端集成指南](./docs/FRONTEND_INTEGRATION_GUIDE.md)** - React/Vue 集成示例
+- **[前后端集成说明](./FRONTEND_BACKEND_INTEGRATION.md)** - 参数映射与接口对接说明
 - **[Postman 测试集合](./postman_collection.json)** - 可导入的 API 测试集合
 - **[在线文档](http://localhost:8000/docs)** - Swagger UI（需先启动服务）
 
@@ -132,6 +131,14 @@ GET  /api/v1/monthly/prediction/{store_id}          # 获取预测报告
 POST /api/v1/monthly/prediction/{store_id}/generate # 触发生成（异步）
 GET  /api/v1/monthly/prediction/{store_id}/status   # 检查状态
 POST /api/v1/monthly/prediction/batch               # 批量预测
+GET  /api/v1/monthly/runs/overview                  # Task1运行总览（状态+耗时）
+GET  /api/v1/monthly/runs/dashboard                 # Task1单页看板数据（时间线+失败摘要）
+GET  /api/v1/monthly/runs                           # 查看Task1运行记录
+GET  /api/v1/monthly/runs/{run_id}/manifest         # 运行配置快照
+GET  /api/v1/monthly/runs/{run_id}/progress         # 阶段进度
+GET  /api/v1/monthly/runs/{run_id}/events           # 结构化事件
+GET  /api/v1/monthly/runs/{run_id}/checkpoints      # 可用断点
+GET  /api/v1/monthly/runs/{run_id}/checkpoints/{stage} # 指定断点内容
 ```
 
 #### 任务2：新店铺预测
@@ -140,30 +147,40 @@ POST /api/v1/monthly/prediction/batch               # 批量预测
 POST /api/v1/newstore/predict                       # 新店铺预测
 GET  /api/v1/newstore/candidate-stores/{location}   # 获取候选店铺
 GET  /api/v1/newstore/health                        # 健康检查
+GET  /api/v1/newstore/runtime                       # 运行时状态（预热/最近预测耗时）
+POST /api/v1/newstore/warmup                        # 触发后台预热（可选）
 ```
 
 详细说明请查看 [API_DOCUMENTATION.md](./API_DOCUMENTATION.md)
 
 ## 测试
 
-### 测试任务1
+### 单元测试
 
 ```bash
-python scripts/test_task1_api.py
+python -m unittest discover -s tests -v
 ```
 
-### 测试任务2
+### API冒烟检查（推荐）
 
 ```bash
-python scripts/test_task2_api.py
+python scripts/smoke_api_checks.py
 ```
+
+可选重型检查（依赖外部服务）：
+
+```bash
+python scripts/smoke_api_checks.py --run-task2-predict --run-task1-predict-now
+```
+
+详细说明见：[docs/API_SMOKE_CHECKLIST.md](./docs/API_SMOKE_CHECKLIST.md)
 
 ## 首次运行
 
 如果是首次运行任务2，需要先构建FAISS索引：
 
 ```bash
-python scripts/build_faiss_index.py
+python scripts/build_vector_index.py
 ```
 
 这将：
@@ -199,7 +216,7 @@ pytest tests/
 
 ## 部署
 
-详见：[docs/task2/SERVER_DEPLOYMENT_CHECKLIST.md](docs/task2/SERVER_DEPLOYMENT_CHECKLIST.md)
+详见：[docs/STARTUP_SCRIPTS.md](./docs/STARTUP_SCRIPTS.md)
 
 ## 许可证
 
