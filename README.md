@@ -131,6 +131,7 @@ TASK2_IMAGE_EMBED_FALLBACK_POLICY=zero
 ### 完整文档
 - **[API 完整文档](./API_DOCUMENTATION.md)** - 详细的 API 参考手册
 - **[前后端集成说明](./FRONTEND_BACKEND_INTEGRATION.md)** - 参数映射与接口对接说明
+- **[发布基线（2026-03-18）](./docs/RELEASE_BASELINE_2026-03-18.md)** - 当前重构收口与发布验证结果
 - **[Postman 测试集合](./postman_collection.json)** - 可导入的 API 测试集合
 - **[在线文档](http://localhost:8000/docs)** - Swagger UI（需先启动服务）
 

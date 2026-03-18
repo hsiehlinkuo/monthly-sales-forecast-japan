@@ -1,17 +1,21 @@
 # Release Baseline (2026-03-18)
 
 ## Scope
-- 仓库收口（分批提交完成）
+- 仓库收口（分批提交 + 主分支合并）
 - 兼容层清退（内部代码已切离 `api.models` / `api.services`）
 - 发布级验证（单测、smoke、轻量压测、重接口探测）
+- Task2 真预测稳定性修复（CLIP 进程隔离 + embedding 失败可控降级）
 
 ## Git Baseline
-- Branch: `codex/refactor-closure-and-release`
-- New commits:
+- Branch: `main`
+- Ahead of `origin/main`: `7` commits
+- Key commits:
   - `79f3d65` chore(repo): ignore generated new-store images and prune tracked snapshots
   - `50ce86f` refactor(core): modularize task pipelines and layered API services
   - `9865088` test(qa): add comprehensive regression suite and smoke check tooling
   - `ad1df02` docs(project): consolidate refactor guides integration notes and API contracts
+  - `17c1ce6` chore(release): add baseline report and task2 force-mock fallback
+  - `8ba7a51` fix(task2): harden clip pipeline with process isolation and embed fallback
 
 ## Compatibility Decommission Check
 Command:
@@ -19,7 +23,9 @@ Command:
 rg -n "from api\.models|import api\.models|from api\.services|import api\.services" -S api task1_monthly_prediction task2_newstore_prediction tests
 ```
 
-Result: `api/` 与任务实现目录已无兼容层依赖，仅测试仍保留兼容导入验证。
+Result:
+- `api/` 与任务实现目录已无兼容层依赖
+- 仅测试保留兼容导入验证（`tests/test_models_compat.py`, `tests/test_services_facade.py` 等）
 
 ## Validation Results
 
@@ -29,12 +35,12 @@ Command:
 python -m unittest discover -s tests -q
 ```
 Result:
-- `Ran 217 tests ... OK`
+- `Ran 220 tests ... OK`
 
 ### 2) API Smoke (Lightweight)
 Command:
 ```bash
-python scripts/smoke_api_checks.py --base-url http://127.0.0.1:8000 --timeout 20
+python scripts/smoke_api_checks.py --base-url http://127.0.0.1:8000 --timeout 30
 ```
 Result:
 - `9/9 passed`
@@ -60,30 +66,34 @@ Command:
 python scripts/smoke_api_checks.py --base-url http://127.0.0.1:8000 --timeout 180 --run-task1-predict-now
 ```
 Result:
-- `10/10 passed`
-- `task1 predict-now`: `HTTP 200`, `174618 ms` (≈174.6s)
+- `HTTP 200`
+- 耗时约 `174618 ms`（≈174.6s）
 
-#### Task2 `predict`
+#### Task2 `predict`（真实链路）
 Command:
 ```bash
-python scripts/smoke_api_checks.py --base-url http://127.0.0.1:8000 --timeout 90 --run-task2-predict
+python scripts/smoke_api_checks.py --base-url http://127.0.0.1:8000 --run-task2-predict --timeout 180
 ```
 Result:
-- `9/10 passed`
-- `task2 predict`: failed with `RemoteDisconnected` (~20s), request connection aborted.
-- 观测到服务进程在该请求处理期间退出（日志停留在 CLIP 图像预处理阶段）。
+- `10/10 passed`
+- `task2 predict`: `HTTP 200`, 约 `152355 ms`
+- 无 `RemoteDisconnected`，服务进程保持存活
 
 ## Release Gate Decision
-- **Task1**: pass (功能正确，但重接口时延较高，需前端/网关超时配合)。
-- **Task2**: **blocked** for real predict path（`/api/v1/newstore/predict` 重链路稳定性不足）。
+- **Task1**: pass（功能正确；重接口需预留更高超时）
+- **Task2**: pass（真实 `/predict` 已恢复稳定）
 
-## Mitigation Added
-- 新增应急降级开关：
-  - env: `NEWSTORE_FORCE_MOCK_PREDICT=true`
-  - 行为：Task2 `/predict` 强制返回 mock，不触发 CLIP/FAISS/LLM 重链路。
-  - 用途：发布窗口内保障可用性，待重链路稳定后关闭。
+## Runtime Guardrails
+- 应急开关（保留）：
+  - `NEWSTORE_FORCE_MOCK_PREDICT=true`
+  - 用于发布窗口应急降级
+- 运行稳态开关（推荐默认开启）：
+  - `TASK2_CLIP_ISOLATE_PROCESS=true`
+  - `TASK2_CLIP_MAX_IMAGE_SIDE=1024`
+  - `TASK2_CLIP_EMBED_TIMEOUT_SEC=45`
+  - `TASK2_IMAGE_EMBED_FALLBACK_POLICY=zero`
 
 ## Recommended Next Actions
-1. 针对 Task2 重链路做专项排障（优先定位 CLIP 预处理阶段退出原因）。
-2. 未修复前，生产启用 `NEWSTORE_FORCE_MOCK_PREDICT=true` 并标记接口为降级模式。
-3. 为 Task1 `predict-now` 单独配置更高超时（建议 `>= 240s`）或改为异步任务回执模式。
+1. 预发布/生产再跑一轮真实数据压测并固化 SLA（Task1/Task2 重接口延迟阈值）。
+2. 稳定观察通过后，逐步下线兼容门面（`api/models.py`, `api/services.py`）。
+3. 保留 `NEWSTORE_FORCE_MOCK_PREDICT` 作为回滚保险，但默认关闭。
