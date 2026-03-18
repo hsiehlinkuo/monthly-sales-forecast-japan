@@ -3,6 +3,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 from typing import List, Optional, Dict, Any
+import os
 from ..models.store import SimilarStore
 from .faiss_components import (
     build_similar_store,
@@ -32,6 +33,7 @@ class FAISSVectorService:
         self.metadata_path = Path(metadata_path)
         self.index = None
         self.metadata = None
+        self._coordinate_lookup: Optional[Dict[str, Dict[str, float]]] = None
 
         if self.index_path.exists():
             self.load_index()
@@ -40,6 +42,7 @@ class FAISSVectorService:
         """加载FAISS索引和元数据"""
         self.index = faiss.read_index(str(self.index_path))
         self.metadata = pd.read_csv(self.metadata_path)
+        self._attach_coordinates_if_missing()
 
     def _ensure_metadata_loaded(self):
         """确保metadata已加载（候选店铺查询不依赖FAISS index本身）。"""
@@ -47,6 +50,89 @@ class FAISSVectorService:
             if not self.metadata_path.exists():
                 raise ValueError(f"metadata文件不存在: {self.metadata_path}")
             self.metadata = pd.read_csv(self.metadata_path)
+        self._attach_coordinates_if_missing()
+
+    @staticmethod
+    def _normalize_store_id(value) -> str:
+        if value is None:
+            return ""
+        try:
+            if pd.isna(value):
+                return ""
+        except Exception:
+            pass
+        text = str(value).strip()
+        if not text:
+            return ""
+        try:
+            return str(int(float(text)))
+        except Exception:
+            return text
+
+    def _get_coordinate_lookup(self) -> Dict[str, Dict[str, float]]:
+        if self._coordinate_lookup is not None:
+            return self._coordinate_lookup
+
+        project_root = Path(__file__).resolve().parents[2]
+        default_path = project_root / "data" / "raw" / "traffic" / "matched_with_meshdata_results.csv"
+        path = Path(os.getenv("TASK2_COORDINATE_LOOKUP_PATH", str(default_path)))
+        if not path.exists():
+            self._coordinate_lookup = {}
+            return self._coordinate_lookup
+
+        try:
+            traffic = pd.read_csv(path, usecols=["store_CD", "lat", "lon"])
+        except Exception:
+            self._coordinate_lookup = {}
+            return self._coordinate_lookup
+
+        lookup: Dict[str, Dict[str, float]] = {}
+        for _, row in traffic.iterrows():
+            sid = self._normalize_store_id(row.get("store_CD"))
+            if not sid:
+                continue
+            lat = safe_float(row.get("lat"), float("nan"))
+            lon = safe_float(row.get("lon"), float("nan"))
+            if np.isnan(lat) and np.isnan(lon):
+                continue
+            # 若同店铺出现多行，保留第一条坐标
+            lookup.setdefault(
+                sid,
+                {
+                    "latitude": lat if not np.isnan(lat) else 0.0,
+                    "longitude": lon if not np.isnan(lon) else 0.0,
+                },
+            )
+        self._coordinate_lookup = lookup
+        return self._coordinate_lookup
+
+    def _attach_coordinates_if_missing(self) -> None:
+        """
+        metadata没有经纬度时，从人流原始数据补齐，避免响应长期返回0,0。
+        """
+        if self.metadata is None or self.metadata.empty:
+            return
+        if "store_id" not in self.metadata.columns:
+            return
+
+        has_lat_col = "latitude" in self.metadata.columns
+        has_lon_col = "longitude" in self.metadata.columns
+        if has_lat_col and has_lon_col:
+            # 已有经纬度则不做覆盖。
+            return
+
+        lookup = self._get_coordinate_lookup()
+        if not lookup:
+            return
+
+        sid_series = self.metadata["store_id"].map(self._normalize_store_id)
+        mapped_lat = sid_series.map(lambda sid: lookup.get(sid, {}).get("latitude"))
+        mapped_lon = sid_series.map(lambda sid: lookup.get(sid, {}).get("longitude"))
+
+        if not has_lat_col:
+            self.metadata["latitude"] = mapped_lat
+        if not has_lon_col:
+            self.metadata["longitude"] = mapped_lon
 
     def _normalize_store_location(self, location: str) -> str:
         # 兼容保留：内部委托至组件函数

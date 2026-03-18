@@ -1,3 +1,4 @@
+import asyncio
 import os
 import threading
 import time
@@ -36,6 +37,9 @@ _prediction_service: Optional["NewStorePredictionService"] = None
 _degraded_faiss_service = None
 _service_error: Optional[str] = None
 _service_lock = threading.Lock()
+_service_ready_event = threading.Event()
+_service_init_thread: Optional[threading.Thread] = None
+_service_init_started_at: Optional[float] = None
 _degraded_service_lock = threading.Lock()
 _warmup_lock = threading.Lock()
 _warmup_state = "idle"  # idle|running|succeeded|failed
@@ -81,8 +85,10 @@ def get_latest_prediction_metrics() -> Optional[Dict]:
 
 
 def get_task2_runtime_status() -> Dict:
+    service_initializing = _service_init_thread is not None and _service_init_thread.is_alive()
     return {
         "service_initialized": _prediction_service is not None,
+        "service_initializing": service_initializing,
         "warmup": get_task2_warmup_status(),
         "latest_prediction_metrics": get_latest_prediction_metrics(),
     }
@@ -164,10 +170,12 @@ def get_prediction_service() -> "NewStorePredictionService":
     """
     global _prediction_service, _service_error
     if _prediction_service is not None:
+        _service_ready_event.set()
         return _prediction_service
 
     with _service_lock:
         if _prediction_service is not None:
+            _service_ready_event.set()
             return _prediction_service
 
         try:
@@ -180,10 +188,59 @@ def get_prediction_service() -> "NewStorePredictionService":
 
             _prediction_service = NewStorePredictionService(**_build_prediction_service_kwargs())
             _service_error = None
+            _service_ready_event.set()
             return _prediction_service
         except Exception as exc:
             _service_error = str(exc)
+            _service_ready_event.clear()
             raise HTTPException(status_code=503, detail=f"预测服务初始化失败: {exc}") from exc
+
+
+def _spawn_service_init_thread_if_needed() -> bool:
+    """
+    启动后台初始化线程（若尚未就绪且未在初始化中）。
+    """
+    global _service_init_thread, _service_init_started_at
+    if _prediction_service is not None:
+        _service_ready_event.set()
+        return False
+
+    with _service_lock:
+        if _prediction_service is not None:
+            _service_ready_event.set()
+            return False
+        if _service_init_thread is not None and _service_init_thread.is_alive():
+            return False
+
+        def _worker():
+            try:
+                get_prediction_service()
+            except Exception as exc:
+                log_warning(f"[Task2Init] 后台初始化失败: {exc}")
+
+        _service_init_started_at = time.time()
+        _service_init_thread = threading.Thread(
+            target=_worker,
+            name="task2-service-init",
+            daemon=True,
+        )
+        _service_init_thread.start()
+        return True
+
+
+async def get_prediction_service_with_timeout(timeout_sec: float) -> "NewStorePredictionService":
+    """
+    限时等待预测服务就绪。冷启动时只启动一个后台初始化线程，避免并发请求重复触发重任务。
+    """
+    if _prediction_service is not None:
+        return _prediction_service
+
+    _spawn_service_init_thread_if_needed()
+    timeout = max(0.0, float(timeout_sec))
+    ready = await asyncio.to_thread(_service_ready_event.wait, timeout)
+    if ready and _prediction_service is not None:
+        return _prediction_service
+    raise HTTPException(status_code=503, detail=f"预测服务初始化中（已等待 {timeout:.2f}s）")
 
 
 def _get_degraded_faiss_service():
@@ -221,10 +278,17 @@ async def predict_new_store_api(
     """
     任务2预测入口（供router调用）。
     """
+    get_service_with_timeout_fn = (
+        get_prediction_service_with_timeout
+        if get_service is get_prediction_service
+        else None
+    )
     return await _predict_new_store_api_impl(
         request=request,
         get_service=get_service,
         build_backend_payload_fn=build_task2_backend_payload,
+        load_candidates_degraded_fn=_load_candidates_degraded,
+        get_service_with_timeout_fn=get_service_with_timeout_fn,
     )
 
 

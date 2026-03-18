@@ -20,6 +20,37 @@ from .task1_service import (
 TASK1_RUNS_ROOT = RESULTS_ROOT / "runs"
 
 
+def _build_generating_placeholder_report(
+    store_id: str,
+    message: str,
+    *,
+    has_reflections: Optional[bool] = None,
+    estimated_time: Optional[str] = None,
+) -> Dict[str, Any]:
+    store = get_store_by_id(store_id) or {}
+    if isinstance(store, dict):
+        store_name = store.get("storeName", store_id)
+    else:
+        store_name = getattr(store, "storeName", store_id)
+    now = datetime.now()
+    return {
+        "storeId": store_id,
+        "storeName": store_name,
+        "errorMetrics": {
+            "mae": 0.0,
+            "mape": 0.0,
+            "wmape": 0.0,
+        },
+        "monthlyData": [],
+        "generatedAt": now.isoformat(),
+        "status": "generating",
+        "message": message,
+        "isPlaceholder": True,
+        "hasReflections": has_reflections,
+        "estimatedTime": estimated_time,
+    }
+
+
 def list_stores_payload():
     return get_all_stores()
 
@@ -147,10 +178,19 @@ def _collect_run_snapshots(
     return snapshots
 
 
-def _start_background_generation(store_id: str, background_tasks: BackgroundTasks):
+def _estimate_generation_time(has_reflections: bool) -> str:
+    return "5-10分钟" if has_reflections else "10-15分钟"
+
+
+def _start_background_generation(
+    store_id: str,
+    background_tasks: BackgroundTasks,
+    *,
+    skip_train: Optional[bool] = None,
+):
     async def generate_task():
         try:
-            await generate_prediction_report_async(store_id)
+            await generate_prediction_report_async(store_id, skip_train=skip_train)
         finally:
             with generating_lock:
                 generating_reports.pop(store_id, None)
@@ -167,23 +207,28 @@ def get_prediction_or_start_payload(store_id: str, background_tasks: BackgroundT
         if store_id in generating_reports:
             start_time = generating_reports[store_id]
             elapsed = (datetime.now() - start_time).total_seconds()
-            return {
-                "store_id": store_id,
-                "status": "generating",
-                "message": "预测报告正在生成中",
-                "elapsed_seconds": int(elapsed),
-            }
+            has_reflections = check_has_reflections(store_id)
+            message = f"预测报告正在生成中（已耗时 {int(elapsed)} 秒）"
+            return _build_generating_placeholder_report(
+                store_id,
+                message,
+                has_reflections=has_reflections,
+                estimated_time=_estimate_generation_time(has_reflections),
+            )
         generating_reports[store_id] = datetime.now()
 
     has_reflections = check_has_reflections(store_id)
-    _start_background_generation(store_id, background_tasks)
-    return {
-        "store_id": store_id,
-        "status": "generating",
-        "message": "预测报告不存在，已启动后台生成",
-        "has_reflections": has_reflections,
-        "estimated_time": "5-10分钟" if has_reflections else "10-15分钟",
-    }
+    _start_background_generation(
+        store_id,
+        background_tasks,
+        skip_train=has_reflections,
+    )
+    return _build_generating_placeholder_report(
+        store_id,
+        "预测报告不存在，已启动后台生成",
+        has_reflections=has_reflections,
+        estimated_time=_estimate_generation_time(has_reflections),
+    )
 
 
 def batch_prediction_payload(store_ids: List[str]):
@@ -204,22 +249,29 @@ def schedule_prediction_generation(store_id: str, background_tasks: BackgroundTa
         if store_id in generating_reports:
             start_time = generating_reports[store_id]
             elapsed = (datetime.now() - start_time).total_seconds()
+            has_reflections = check_has_reflections(store_id)
             return {
                 "message": "预测报告已在后台生成中",
                 "store_id": store_id,
                 "status": "generating",
                 "elapsed_seconds": int(elapsed),
+                "has_reflections": has_reflections,
+                "estimated_time": _estimate_generation_time(has_reflections),
             }
         generating_reports[store_id] = datetime.now()
 
     has_reflections = check_has_reflections(store_id)
-    _start_background_generation(store_id, background_tasks)
+    _start_background_generation(
+        store_id,
+        background_tasks,
+        skip_train=has_reflections,
+    )
     return {
         "message": "预测报告生成任务已启动，请稍后查询结果",
         "store_id": store_id,
         "status": "generating",
         "has_reflections": has_reflections,
-        "estimated_time": "5-10分钟" if has_reflections else "10-15分钟",
+        "estimated_time": _estimate_generation_time(has_reflections),
     }
 
 
@@ -235,11 +287,14 @@ def get_prediction_status_payload(store_id: str):
         if store_id in generating_reports:
             start_time = generating_reports[store_id]
             elapsed = (datetime.now() - start_time).total_seconds()
+            has_reflections = check_has_reflections(store_id)
             return {
                 "store_id": store_id,
                 "status": "generating",
                 "message": "预测报告正在生成中",
                 "elapsed_seconds": int(elapsed),
+                "has_reflections": has_reflections,
+                "estimated_time": _estimate_generation_time(has_reflections),
             }
 
     return {

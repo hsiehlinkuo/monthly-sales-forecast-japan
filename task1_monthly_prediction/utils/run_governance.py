@@ -48,6 +48,21 @@ def _append_jsonl(path: Path, row: Dict) -> None:
         f.write(json.dumps(row, ensure_ascii=False, default=str) + "\n")
 
 
+def _compact_state_for_checkpoint(state: Dict) -> Dict:
+    """
+    压缩checkpoint体积：
+    - 卫星图base64体积很大，保存checkpoint时剔除并记录长度元信息。
+    - 运行恢复时由并行执行器按shop重新加载卫星图，避免丢失视觉能力。
+    """
+    compact = dict(state)
+    satellite_base64 = compact.get("satellite_image_base64")
+    if isinstance(satellite_base64, str) and satellite_base64:
+        compact["satellite_image_base64"] = None
+        compact["_satellite_image_base64_omitted"] = True
+        compact["_satellite_image_base64_len"] = len(satellite_base64)
+    return compact
+
+
 def _git_snapshot() -> Dict:
     try:
         commit = subprocess.check_output(
@@ -72,7 +87,11 @@ def emit_active_event(event_type: str, **fields) -> None:
         path = _ACTIVE_EVENTS_PATH
     if not path:
         return
-    row = {"ts": _now_iso(), "event": event_type}
+    row = {
+        "ts": _now_iso(),
+        "run_id": path.parent.name,
+        "event": event_type,
+    }
     row.update(fields)
     _append_jsonl(path, row)
 
@@ -196,7 +215,8 @@ class RunGovernance:
 
     def save_checkpoint(self, stage: str, state: Dict) -> None:
         ckpt_path = self.checkpoints_dir / f"{stage}.json"
-        _safe_json_dump(ckpt_path, state)
+        checkpoint_state = _compact_state_for_checkpoint(state)
+        _safe_json_dump(ckpt_path, checkpoint_state)
         self.emit("checkpoint_saved", stage=stage, path=str(ckpt_path))
 
     def load_latest_checkpoint(self) -> Tuple[Optional[Dict], List[str]]:

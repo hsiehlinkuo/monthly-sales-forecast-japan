@@ -95,6 +95,35 @@ class NewStorePredictionService:
         log_info("开始新店铺预测流程")
         log_info("=" * 70)
 
+    @staticmethod
+    def _remaining_seconds(deadline_monotonic: Optional[float]) -> Optional[float]:
+        if deadline_monotonic is None:
+            return None
+        return deadline_monotonic - time.monotonic()
+
+    def _ensure_deadline(self, deadline_monotonic: Optional[float], stage_name: str) -> None:
+        remaining = self._remaining_seconds(deadline_monotonic)
+        if remaining is not None and remaining <= 0:
+            raise TimeoutError(f"预测超时：阶段[{stage_name}]已无剩余预算")
+
+    async def _run_executor_with_deadline(
+        self,
+        loop: asyncio.AbstractEventLoop,
+        func,
+        *args,
+        deadline_monotonic: Optional[float],
+        stage_name: str,
+    ):
+        self._ensure_deadline(deadline_monotonic, stage_name)
+        future = loop.run_in_executor(_executor, func, *args)
+        remaining = self._remaining_seconds(deadline_monotonic)
+        if remaining is None:
+            return await future
+        try:
+            return await asyncio.wait_for(future, timeout=max(0.001, remaining))
+        except asyncio.TimeoutError as exc:
+            raise TimeoutError(f"阶段[{stage_name}]超时（>{remaining:.2f}s）") from exc
+
     def _generate_new_store_id(self) -> str:
         log_info("[1/7] 生成新店铺ID...")
         store_id = self.generate_store_id()
@@ -102,31 +131,46 @@ class NewStorePredictionService:
         return store_id
 
     async def _download_satellite_image(
-        self, loop: asyncio.AbstractEventLoop, request_data: dict, store_id: str
+        self,
+        loop: asyncio.AbstractEventLoop,
+        request_data: dict,
+        store_id: str,
+        *,
+        deadline_monotonic: Optional[float] = None,
     ) -> str:
         # 2. 下载卫星图（IO密集型，在线程池中执行）
         log_info("[2/7] 下载卫星图像...")
         log_info(f"  位置: ({request_data['lat']:.4f}, {request_data['lon']:.4f})")
         log_info("  配置: zoom=16, size=1280x1280, style=satellite-streets-v12")
-        satellite_image_path = await loop.run_in_executor(
-            _executor,
+        satellite_image_path = await self._run_executor_with_deadline(
+            loop,
             self.satellite_service.download_satellite_image,
             request_data["lat"],
             request_data["lon"],
             store_id,
+            deadline_monotonic=deadline_monotonic,
+            stage_name="download_satellite",
         )
         log_success(f"  ✓ 卫星图已保存: {satellite_image_path}")
         return satellite_image_path
 
     async def _generate_image_embedding(
-        self, loop: asyncio.AbstractEventLoop, satellite_image_path: str
+        self,
+        loop: asyncio.AbstractEventLoop,
+        satellite_image_path: str,
+        *,
+        deadline_monotonic: Optional[float] = None,
     ):
         # 3. 生成图像embedding（CPU密集型，在线程池中执行）
         log_info("[3/7] 使用CLIP模型生成图像embedding...")
         log_info("  模型: openai/clip-vit-base-patch32")
         try:
-            image_embedding = await loop.run_in_executor(
-                _executor, self.clip_service.get_image_embedding, satellite_image_path
+            image_embedding = await self._run_executor_with_deadline(
+                loop,
+                self.clip_service.get_image_embedding,
+                satellite_image_path,
+                deadline_monotonic=deadline_monotonic,
+                stage_name="image_embedding",
             )
             log_success("  ✓ 生成512维图像向量")
             return image_embedding
@@ -173,19 +217,23 @@ class NewStorePredictionService:
         loop: asyncio.AbstractEventLoop,
         full_vector,
         request_data: dict,
+        *,
+        deadline_monotonic: Optional[float] = None,
     ):
         # 6. FAISS搜索相似店铺（CPU密集型，在线程池中执行）
         log_info("[6/7] FAISS向量搜索相似店铺...")
         store_location = request_data.get("store_location")
         log_info(f"  筛选条件: store_location={store_location}")
         log_info("  搜索Top 5相似店铺...")
-        similar_stores = await loop.run_in_executor(
-            _executor,
+        similar_stores = await self._run_executor_with_deadline(
+            loop,
             self.faiss_service.search_similar_stores,
             full_vector,
             store_location,
             5,
             request_data,
+            deadline_monotonic=deadline_monotonic,
+            stage_name="faiss_search",
         )
         if not similar_stores:
             raise ValueError("未找到可用的相似店铺，无法完成预测")
@@ -202,6 +250,8 @@ class NewStorePredictionService:
         satellite_image_path: str,
         request_data: dict,
         similar_stores: List,
+        *,
+        deadline_monotonic: Optional[float] = None,
     ) -> Dict:
         # 7. LLM预测（IO密集型，在线程池中执行）
         log_info("[7/7] LLM预测销售额...")
@@ -209,12 +259,15 @@ class NewStorePredictionService:
         log_info(
             f"  策略: 并发调用，逐个预测Top5相似店铺 (parallelism={self.llm_service.parallelism})"
         )
-        return await loop.run_in_executor(
-            _executor,
+        return await self._run_executor_with_deadline(
+            loop,
             self.llm_service.predict_sales,
             satellite_image_path,
             request_data,
             similar_stores,
+            deadline_monotonic,
+            deadline_monotonic=deadline_monotonic,
+            stage_name="llm_predict",
         )
 
     def _log_llm_outputs(self, llm_predictions: List[Dict]) -> None:
@@ -270,7 +323,11 @@ class NewStorePredictionService:
         self._log_summary_metrics(summary)
         return summary
 
-    async def predict(self, request_data: dict) -> PredictionResult:
+    async def predict(
+        self,
+        request_data: dict,
+        deadline_monotonic: Optional[float] = None,
+    ) -> PredictionResult:
         """
         完整的预测流程（异步优化版本）
 
@@ -292,46 +349,69 @@ class NewStorePredictionService:
 
         try:
             t0 = time.perf_counter()
+            self._ensure_deadline(deadline_monotonic, current_stage)
             store_id = self._generate_new_store_id()
             stage_ms[current_stage] = int((time.perf_counter() - t0) * 1000)
 
             current_stage = "download_satellite"
             t0 = time.perf_counter()
-            satellite_image_path = await self._download_satellite_image(loop, request_data, store_id)
+            self._ensure_deadline(deadline_monotonic, current_stage)
+            satellite_image_path = await self._download_satellite_image(
+                loop,
+                request_data,
+                store_id,
+                deadline_monotonic=deadline_monotonic,
+            )
             stage_ms[current_stage] = int((time.perf_counter() - t0) * 1000)
 
             current_stage = "image_embedding"
             t0 = time.perf_counter()
-            image_embedding = await self._generate_image_embedding(loop, satellite_image_path)
+            self._ensure_deadline(deadline_monotonic, current_stage)
+            image_embedding = await self._generate_image_embedding(
+                loop,
+                satellite_image_path,
+                deadline_monotonic=deadline_monotonic,
+            )
             stage_ms[current_stage] = int((time.perf_counter() - t0) * 1000)
 
             current_stage = "extract_features"
             t0 = time.perf_counter()
+            self._ensure_deadline(deadline_monotonic, current_stage)
             poi_features, store_attributes = self._extract_query_features(request_data)
             stage_ms[current_stage] = int((time.perf_counter() - t0) * 1000)
 
             current_stage = "build_query_vector"
             t0 = time.perf_counter()
+            self._ensure_deadline(deadline_monotonic, current_stage)
             full_vector = self._build_query_vector(image_embedding, poi_features, store_attributes)
             stage_ms[current_stage] = int((time.perf_counter() - t0) * 1000)
 
             current_stage = "faiss_search"
             t0 = time.perf_counter()
-            similar_stores = await self._search_similar_stores(loop, full_vector, request_data)
+            self._ensure_deadline(deadline_monotonic, current_stage)
+            similar_stores = await self._search_similar_stores(
+                loop,
+                full_vector,
+                request_data,
+                deadline_monotonic=deadline_monotonic,
+            )
             stage_ms[current_stage] = int((time.perf_counter() - t0) * 1000)
 
             current_stage = "llm_predict"
             t0 = time.perf_counter()
+            self._ensure_deadline(deadline_monotonic, current_stage)
             llm_result = await self._predict_with_llm(
                 loop,
                 satellite_image_path,
                 request_data,
                 similar_stores,
+                deadline_monotonic=deadline_monotonic,
             )
             stage_ms[current_stage] = int((time.perf_counter() - t0) * 1000)
 
             current_stage = "postprocess_and_save"
             t0 = time.perf_counter()
+            self._ensure_deadline(deadline_monotonic, current_stage)
             llm_predictions = llm_result.get("predictions", [])
             summary = self._summarize_llm_predictions(similar_stores, llm_predictions)
             result = self._build_prediction_result(store_id, similar_stores, summary)

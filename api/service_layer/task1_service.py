@@ -38,15 +38,16 @@ def check_has_reflections(store_id: str) -> bool:
     return _check_has_reflections_impl(store_id=store_id, reflections_root=REFLECTIONS_ROOT)
 
 
-def generate_prediction_report(store_id: str) -> bool:
+def generate_prediction_report(store_id: str, skip_train: Optional[bool] = None) -> bool:
     return _generate_prediction_report_impl(
         store_id=store_id,
         project_root=PROJECT_ROOT,
         check_has_reflections_fn=check_has_reflections,
+        skip_train=skip_train,
     )
 
 
-async def generate_prediction_report_async(store_id: str) -> bool:
+async def generate_prediction_report_async(store_id: str, skip_train: Optional[bool] = None) -> bool:
     return await _generate_prediction_report_async_impl(
         store_id=store_id,
         task1_available=TASK1_AVAILABLE,
@@ -54,6 +55,7 @@ async def generate_prediction_report_async(store_id: str) -> bool:
         fallback_generate_fn=generate_prediction_report,
         check_has_reflections_fn=check_has_reflections,
         predictions_root=PREDICTIONS_ROOT,
+        skip_train=skip_train,
     )
 
 

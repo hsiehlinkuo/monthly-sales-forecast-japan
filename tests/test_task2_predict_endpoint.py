@@ -22,10 +22,15 @@ class _CapturePredictService:
                     store_name="蒲田店",
                     latitude=35.556538,
                     longitude=139.651388,
+                    avg_sales=6900000.0,
+                    predicted_sales=7000000.0,
                 )
             ],
             top1_prediction=7000000.0,
             top2_avg=6800000.0,
+            top3_avg=6700000.0,
+            top4_avg=6600000.0,
+            top5_avg=6500000.0,
         )
 
 
@@ -68,7 +73,10 @@ class Task2PredictEndpointTests(unittest.TestCase):
         payload = resp.json()
         self.assertEqual(payload["top1_prediction"], 7000000.0)
         self.assertEqual(payload["top2_avg"], 6800000.0)
+        self.assertEqual(payload["top3_avg"], 6700000.0)
         self.assertEqual(payload["similar_stores"][0]["store_id"], "330155")
+        self.assertEqual(payload["similar_stores"][0]["avg_sales"], 6900000.0)
+        self.assertEqual(payload["similar_stores"][0]["predicted_sales"], 7000000.0)
 
         mapped = fake_service.received
         self.assertIsNotNone(mapped)
@@ -85,7 +93,7 @@ class Task2PredictEndpointTests(unittest.TestCase):
         self.assertEqual(mapped["poi_counts"]["retail_dining"], 45)
         self.assertEqual(mapped["poi_counts"]["tourism"], 5)
 
-    def test_predict_endpoint_503_without_mock_fallback(self):
+    def test_predict_endpoint_degrades_to_candidate_prediction_without_mock_fallback(self):
         with patch("api.routers.task2_newstore.get_prediction_service") as mock_get:
             mock_get.side_effect = HTTPException(status_code=503, detail="init failed")
             with patch.dict(os.environ, {"NEWSTORE_ALLOW_MOCK_FALLBACK": "false"}):
@@ -106,8 +114,11 @@ class Task2PredictEndpointTests(unittest.TestCase):
                     },
                 )
 
-        self.assertEqual(resp.status_code, 503)
-        self.assertIn("init failed", resp.text)
+        self.assertEqual(resp.status_code, 200)
+        payload = resp.json()
+        self.assertIn("similar_stores", payload)
+        self.assertGreaterEqual(len(payload["similar_stores"]), 1)
+        self.assertIn("top1_prediction", payload)
 
     def test_predict_endpoint_503_with_mock_fallback(self):
         with patch("api.routers.task2_newstore.get_prediction_service") as mock_get:
@@ -135,6 +146,7 @@ class Task2PredictEndpointTests(unittest.TestCase):
         self.assertIn("similar_stores", payload)
         self.assertGreater(payload["top1_prediction"], 0)
         self.assertGreater(payload["top2_avg"], 0)
+        self.assertGreater(payload["top3_avg"], 0)
 
     def test_predict_endpoint_returns_500_when_predict_raises_non_http_exception(self):
         with patch("api.routers.task2_newstore.get_prediction_service", return_value=_FailPredictService()):

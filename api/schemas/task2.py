@@ -111,6 +111,8 @@ class SimilarStoreAPI(BaseModel):
     store_name: str = Field(..., description="店铺名称")
     latitude: float = Field(default=0.0, description="纬度")
     longitude: float = Field(default=0.0, description="经度")
+    avg_sales: Optional[float] = Field(None, description="店铺基线销量（兼容前端报告页）")
+    predicted_sales: Optional[float] = Field(None, description="基于该参考店铺的预测值（兼容字段）")
 
 
 class NewStorePredictionAPIResponse(BaseModel):
@@ -119,6 +121,9 @@ class NewStorePredictionAPIResponse(BaseModel):
     similar_stores: List[SimilarStoreAPI] = Field(..., description="相似店铺列表")
     top1_prediction: float = Field(..., description="Top1预测值")
     top2_avg: float = Field(..., description="Top2平均值")
+    top3_avg: float = Field(..., description="Top3平均值（兼容前端报告页）")
+    top4_avg: float = Field(..., description="Top4平均值（兼容前端报告页）")
+    top5_avg: float = Field(..., description="Top5平均值（兼容前端报告页）")
 
 
 class PredictionReportAPI(BaseModel):
@@ -200,6 +205,7 @@ class Task2RuntimeStatus(BaseModel):
     """Task2运行时状态"""
 
     service_initialized: bool = Field(..., description="预测服务是否已初始化")
+    service_initializing: Optional[bool] = Field(None, description="预测服务是否正在初始化")
     warmup: Task2WarmupStatus = Field(..., description="预热状态")
     latest_prediction_metrics: Optional[Task2PredictionMetrics] = Field(
         None,

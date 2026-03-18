@@ -8,6 +8,8 @@ fastapi==0.109.0
 uvicorn[standard]==0.27.0
 pydantic>=2.7.4,<3.0.0
 python-multipart==0.0.6
+# TestClient 兼容性：Starlette 0.35.x 需要 httpx<0.28
+httpx>=0.27.0,<0.28.0
 
 # LangGraph工作流框架（任务1需要）
 langgraph==1.0.5

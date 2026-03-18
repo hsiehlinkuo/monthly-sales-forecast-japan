@@ -1,0 +1,25 @@
+[Unit]
+Description=PKUSCL Sales Prediction API (FastAPI/Uvicorn)
+After=network.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=pkuscl
+Group=pkuscl
+WorkingDirectory=/opt/pkuscl-api
+Environment=APP_DIR=/opt/pkuscl-api
+Environment=PYTHONUNBUFFERED=1
+Environment=KMP_DUPLICATE_LIB_OK=TRUE
+EnvironmentFile=/opt/pkuscl-api/.env
+ExecStart=/usr/bin/env bash -lc 'cd "$APP_DIR" && exec "$APP_DIR/.venv/bin/python" -m uvicorn api.main:app --host "${API_HOST:-0.0.0.0}" --port "${API_PORT:-8000}" --workers "${UVICORN_WORKERS:-1}" --timeout-keep-alive "${UVICORN_TIMEOUT_KEEP_ALIVE:-900}" --timeout-graceful-shutdown "${UVICORN_TIMEOUT_GRACEFUL_SHUTDOWN:-30}" --log-level "${UVICORN_LOG_LEVEL:-info}"'
+Restart=always
+RestartSec=5
+TimeoutStopSec=35
+KillMode=mixed
+StandardOutput=journal
+StandardError=journal
+LimitNOFILE=65535
+
+[Install]
+WantedBy=multi-user.target

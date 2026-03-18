@@ -2,6 +2,7 @@ import json
 import os
 import tempfile
 import unittest
+import asyncio
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -30,6 +31,25 @@ class _FakePredictionService:
             similar_stores=self._similar_stores,
             top1_prediction=123.0,
             top2_avg=120.0,
+            top3_avg=118.0,
+            top4_avg=116.0,
+            top5_avg=115.0,
+        )
+
+
+class _SlowPredictionService:
+    def __init__(self, faiss_rows=None):
+        self.faiss_service = _FakeFaissService(faiss_rows)
+
+    async def predict(self, _backend_data):
+        await asyncio.sleep(0.2)
+        return SimpleNamespace(
+            similar_stores=[],
+            top1_prediction=0.0,
+            top2_avg=0.0,
+            top3_avg=0.0,
+            top4_avg=0.0,
+            top5_avg=0.0,
         )
 
 
@@ -187,6 +207,49 @@ class Task2ServiceLayerTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertGreater(resp.top1_prediction, 0)
         self.assertGreaterEqual(len(resp.similar_stores), 1)
+
+    async def test_predict_new_store_api_timeout_uses_quick_fallback(self):
+        req = NewStoreRequest(
+            latitude=35.0,
+            longitude=139.0,
+            characteristics={
+                "population": 1000,
+                "storeLocation": "商业",
+                "storeType": "1",
+                "complexFacilities": "有",
+                "parkingAvailable": "有",
+                "storefrontArea": 100,
+                "rent": 200000,
+            },
+            poiCounts={},
+        )
+        slow_service = _SlowPredictionService(
+            faiss_rows=[
+                {
+                    "store_id": "A1",
+                    "store_name": "候選A1",
+                    "avg_sales": 1000.0,
+                    "latitude": 35.1,
+                    "longitude": 139.1,
+                },
+                {
+                    "store_id": "A2",
+                    "store_name": "候選A2",
+                    "avg_sales": 900.0,
+                    "latitude": 35.2,
+                    "longitude": 139.2,
+                },
+            ]
+        )
+
+        with patch.dict(os.environ, {"NEWSTORE_PREDICT_TIMEOUT_SEC": "0.01"}, clear=False):
+            resp = await task2_service.predict_new_store_api(req, get_service=lambda: slow_service)
+
+        self.assertEqual(resp.top1_prediction, 1000.0)
+        self.assertEqual(resp.top2_avg, 950.0)
+        self.assertEqual(resp.top3_avg, 950.0)
+        self.assertEqual(resp.similar_stores[0].store_id, "A1")
+        self.assertEqual(resp.similar_stores[0].avg_sales, 1000.0)
 
     def test_get_candidate_stores_payload_degraded(self):
         def _raise_503():

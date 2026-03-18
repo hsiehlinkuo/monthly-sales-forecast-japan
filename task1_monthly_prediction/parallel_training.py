@@ -584,6 +584,7 @@ class ParallelTrainingOptimizer:
             gov = RunGovernance.attach_existing(resume_run_id)
             restored_state, _ = gov.load_latest_checkpoint()
             state = restored_state if restored_state else create_initial_state(shop_name=shop_name, shop_id=shop_id)
+            self._rehydrate_satellite_payload_if_needed(state, gov)
         else:
             state = create_initial_state(shop_name=shop_name, shop_id=shop_id)
             gov = RunGovernance.create_new(
@@ -594,6 +595,36 @@ class ParallelTrainingOptimizer:
             )
 
         return gov, state
+
+    def _rehydrate_satellite_payload_if_needed(self, state: GraphState, gov: RunGovernance) -> None:
+        """
+        checkpoint恢复后按需回填卫星图base64。
+        save_checkpoint阶段会压缩该字段以减少IO体积。
+        """
+        current = state.get("satellite_image_base64")
+        if isinstance(current, str) and current:
+            return
+
+        shop_name = state.get("shop_name")
+        if not shop_name:
+            return
+
+        try:
+            try:
+                from utils.data_loader import DataLoader
+            except ModuleNotFoundError:
+                from task1_monthly_prediction.utils.data_loader import DataLoader
+
+            satellite_base64 = DataLoader(shop_name).load_satellite_base64()
+            if satellite_base64:
+                state["satellite_image_base64"] = satellite_base64
+                gov.emit(
+                    "satellite_rehydrated",
+                    source="data_loader",
+                    payload_len=len(satellite_base64),
+                )
+        except Exception as exc:
+            gov.emit("satellite_rehydrate_failed", error=str(exc))
 
     def _execute_pipeline(self, gov: RunGovernance, state: GraphState) -> GraphState:
         if not self._run_data_check_stage(gov, state):

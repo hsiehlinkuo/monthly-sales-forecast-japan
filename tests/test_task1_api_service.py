@@ -44,8 +44,9 @@ class Task1ApiServiceTests(unittest.IsolatedAsyncioTestCase):
             svc, "check_has_reflections", return_value=True
         ):
             payload = svc.get_prediction_or_start_payload("330155", bg)
-        self.assertEqual(payload["status"], "generating")
-        self.assertEqual(payload["has_reflections"], True)
+        self.assertEqual(payload["storeId"], "330155")
+        self.assertIn("errorMetrics", payload)
+        self.assertEqual(payload["errorMetrics"]["wmape"], 0.0)
         self.assertEqual(len(bg.tasks), 1)
         self.assertIn("330155", generating_reports)
 

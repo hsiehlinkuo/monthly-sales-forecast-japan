@@ -1,513 +1,762 @@
-# 店铺销量预测系统 API 文档
+# 店铺销量预测系统 API 说明（代码实扫版）
 
-## 基础信息
+最后更新：2026-03-18（按当前后端代码实际行为扫描）
 
-- **Base URL**: `http://localhost:8000`
-- **版本**: v2.0.0
-- **协议**: HTTP/HTTPS
-- **数据格式**: JSON
+## 1. 文档范围与基线
 
-## 任务1：月度销量预测
+本说明基于以下代码路径逐项核对：
 
-### 1.1 获取所有店铺列表
+- `api/main.py`
+- `api/routers/task1_monthly.py`
+- `api/routers/task2_newstore.py`
+- `api/schemas/task1.py`
+- `api/schemas/task2.py`
+- `api/service_layer/task1_api_service.py`
+- `api/service_layer/task2_service.py`
+- `api/service_layer/task2_components/predict_flow.py`
+- `api/error_handlers.py`
 
-```
-GET /api/v1/monthly/stores
-```
+本文只描述“前端会调用到”的 HTTP 接口契约，不描述内部 Python 函数调用细节。
 
-**响应示例**:
+## 2. 全局约定
+
+### 2.1 Base URL 与路径别名
+
+- 主路径前缀：`/api/v1/*`
+- 兼容别名（默认开启）：`/api/api/v1/*`
+- 说明：当 `ENABLE_DOUBLE_API_PREFIX_ALIAS=true`（默认）时，两套路径完全等价；本文统一使用主路径展示。
+
+### 2.2 请求/响应格式
+
+- 内容类型：`application/json`
+- 字符编码：`UTF-8`
+- 成功响应：按各接口 `response_model` 或实际文件内容返回。
+
+### 2.3 请求头与追踪
+
+- `X-Request-ID`：可选。前端传入则原样透传回响应头；未传则后端自动生成。
+- `Authorization`、`clientid`：当前代码会读取日志上下文，但不做鉴权拦截（即当前默认放行）。
+
+### 2.4 错误响应格式（重点）
+
+#### A. `HTTPException` 与未捕获异常（统一包装）
+
+格式如下：
+
 ```json
-[
-  {
-    "storeId": "271122",
-    "storeName": "島之内店",
-    "latitude": 34.6717565,
-    "longitude": 135.5092977,
-    "address": null,
-    "prefecture": null,
-    "city": null
+{
+  "success": false,
+  "error": {
+    "code": "HTTP_404",
+    "message": "店铺 UNKNOWN 不存在",
+    "detail": "店铺 UNKNOWN 不存在",
+    "status_code": 404
+  },
+  "meta": {
+    "timestamp": "2026-03-18T20:26:15.865110",
+    "path": "/api/v1/monthly/stores/UNKNOWN",
+    "method": "GET",
+    "request_id": "21c1da8bb8ed4958b279db4d33293a4b"
   }
-]
-```
-
-### 1.2 搜索店铺
-
-```
-GET /api/v1/monthly/stores/search?q={关键词}
-```
-
-**参数**:
-- `q` (必填): 搜索关键词，最少1个字符
-
-**响应**: 同店铺列表格式
-
-### 1.3 获取单个店铺信息
-
-```
-GET /api/v1/monthly/stores/{store_id}
-```
-
-**响应**: 单个店铺对象
-
-### 1.4 获取预测报告
-
-```
-GET /api/v1/monthly/prediction/{store_id}
-```
-
-**说明**: 
-- 如果报告已存在，直接返回
-- 如果不存在，自动生成（需要5-15分钟）
-- 如果正在生成中，返回状态信息
-
-**响应示例**:
-```json
-{
-  "shop_id": "271122",
-  "shop_name": "島之内店",
-  "train_metrics": {
-    "count": 24,
-    "qwk": 0.85,
-    "accuracy": 0.75,
-    "mae": 0.5,
-    "mape": 15.2,
-    "wmape": 12.8
-  },
-  "predict_initial_metrics": { ... },
-  "predict_reflection_metrics": { ... },
-  "train_results": [ ... ],
-  "predict_results_initial": [ ... ],
-  "predict_results_with_reflection": [ ... ],
-  "predict_results_with_sales": [
-    {
-      "month": "202204",
-      "next_month": "202205",
-      "predicted_level": 3,
-      "actual_level": 3,
-      "predicted_sales": 12500000.0,
-      "actual_sales": 12800000.0,
-      "actual_sales_from_level": 12800000.0
-    }
-  ]
 }
 ```
 
-### 1.5 批量获取预测报告
+#### B. 请求参数校验错误（`422`，FastAPI 默认格式）
 
-```
-POST /api/v1/monthly/prediction/batch
-```
+`422` 仍为 FastAPI 默认 `{"detail": [...]}`，不是上面的统一包装。
 
-**请求体**:
-```json
-{
-  "storeIds": ["271122", "274081", "281092"]
-}
-```
+### 2.5 接口总览
 
-**响应**: 预测报告数组
-
-### 1.6 触发预测报告生成（异步）
-
-```
-POST /api/v1/monthly/prediction/{store_id}/generate
-```
-
-**说明**: 立即返回，后台生成报告
-
-**响应示例**:
-```json
-{
-  "message": "预测报告生成任务已启动，请稍后查询结果",
-  "store_id": "271122",
-  "status": "generating",
-  "has_reflections": true,
-  "estimated_time": "5-10分钟"
-}
-```
-
-### 1.7 检查预测报告状态
-
-```
-GET /api/v1/monthly/prediction/{store_id}/status
-```
-
-**响应示例**:
-```json
-{
-  "store_id": "271122",
-  "status": "exists",  // exists | generating | not_found
-  "message": "预测报告已存在"
-}
-```
-
-### 1.8 实时预测（同步）
-
-```
-POST /api/v1/monthly/prediction/{store_id}/predict-now?skip_train=true
-```
-
-**参数**:
-- `skip_train` (可选): 是否跳过训练阶段，默认true
-
-**说明**: 
-- 直接调用预测工作流，不保存文件
-- 可能需要几分钟才返回结果
-- 适用于需要即时预测的场景
-
-**响应示例**:
-```json
-{
-  "store_id": "271122",
-  "status": "success",
-  "message": "预测完成",
-  "evaluation": { ... }
-}
-```
-
-### 1.9 Task1 运行总览（治理聚合）
-
-```
-GET /api/v1/monthly/runs/overview?scan_limit=100&shop_id=330155
-```
-
-**说明**:
-- 返回聚合视角的治理数据：运行状态分布、最新失败阶段、关键阶段耗时
-- `scan_limit` 表示最多扫描最近多少个 run 参与统计
-- 可选 `shop_id` 过滤
-
-**响应示例**:
-```json
-{
-  "scan_limit": 100,
-  "shop_id_filter": "330155",
-  "total_runs": 8,
-  "status_counts": {
-    "completed": 6,
-    "running": 1,
-    "failed": 1,
-    "unknown": 0
-  },
-  "latest_run": { "run_id": "task1_20260318_151000_ab12cd34" },
-  "latest_failed_run": {
-    "run_id": "task1_20260318_145500_ef56ab78",
-    "failed_stage": "train_predict",
-    "failed_error": "llm timeout"
-  },
-  "key_stage_metrics": {
-    "train_predict": { "samples": 8, "avg_sec": 1.92, "p95_sec": 3.11, "max_sec": 3.11 }
-  },
-  "active_prediction_jobs": []
-}
-```
-
-### 1.10 Task1 单页看板数据（治理聚合）
-
-```
-GET /api/v1/monthly/runs/dashboard?scan_limit=200&recent_limit=20&shop_id=330155
-```
-
-**说明**:
-- 返回用于前端单页展示的数据结构：`overview + timeline + failure_summary`
-- `timeline` 默认返回最近 `recent_limit` 次运行
-- `failure_summary` 返回最近失败运行摘要（含失败阶段与错误）
-
-### 1.11 查看 Task1 运行记录（治理）
-
-```
-GET /api/v1/monthly/runs?limit=20&offset=0&shop_id=330155
-```
-
-**说明**:
-- 返回并行执行器生成的 `run_id` 列表
-- 可按 `shop_id` 过滤
-
-**响应示例**:
-```json
-{
-  "total": 1,
-  "limit": 20,
-  "offset": 0,
-  "runs": [
-    {
-      "run_id": "task1_20260318_151000_ab12cd34",
-      "created_at": "2026-03-18T15:10:00",
-      "updated_at": "2026-03-18T15:10:21",
-      "shop_id": "330155",
-      "shop_name": "蒲田店",
-      "mode": "parallel",
-      "status": "completed",
-      "stage_count": 9,
-      "completed_stage_count": 9
-    }
-  ]
-}
-```
-
-### 1.12 查看运行快照（manifest / progress / events / checkpoints）
-
-```
-GET /api/v1/monthly/runs/{run_id}/manifest
-GET /api/v1/monthly/runs/{run_id}/progress
-GET /api/v1/monthly/runs/{run_id}/events?limit=200&offset=0
-GET /api/v1/monthly/runs/{run_id}/checkpoints
-GET /api/v1/monthly/runs/{run_id}/checkpoints/{stage}
-```
-
-**用途**:
-- `manifest`: 运行参数、模型与代码版本快照
-- `progress`: 各阶段状态与耗时
-- `events`: 结构化事件流（可用于排障）
-- `checkpoints`: 可恢复断点列表
-- `checkpoints/{stage}`: 指定阶段状态快照
+| 模块 | 方法 | 路径 |
+|---|---|---|
+| Root | GET | `/` |
+| Root | GET | `/health` |
+| Task1 | GET | `/api/v1/monthly/stores` |
+| Task1 | GET | `/api/v1/monthly/stores/search` |
+| Task1 | GET | `/api/v1/monthly/stores/{store_id}` |
+| Task1 | GET | `/api/v1/monthly/prediction/{store_id}` |
+| Task1 | POST | `/api/v1/monthly/prediction/batch` |
+| Task1 | POST | `/api/v1/monthly/prediction/{store_id}/generate` |
+| Task1 | GET | `/api/v1/monthly/prediction/{store_id}/status` |
+| Task1 | POST | `/api/v1/monthly/prediction/{store_id}/predict-now` |
+| Task1 | GET | `/api/v1/monthly/runs` |
+| Task1 | GET | `/api/v1/monthly/runs/overview` |
+| Task1 | GET | `/api/v1/monthly/runs/dashboard` |
+| Task1 | GET | `/api/v1/monthly/runs/{run_id}/manifest` |
+| Task1 | GET | `/api/v1/monthly/runs/{run_id}/progress` |
+| Task1 | GET | `/api/v1/monthly/runs/{run_id}/events` |
+| Task1 | GET | `/api/v1/monthly/runs/{run_id}/checkpoints` |
+| Task1 | GET | `/api/v1/monthly/runs/{run_id}/checkpoints/{stage}` |
+| Task2 | POST | `/api/v1/newstore/predict` |
+| Task2 | GET | `/api/v1/newstore/candidate-stores/{store_location}` |
+| Task2 | GET | `/api/v1/newstore/predictions/{store_id}` |
+| Task2 | GET | `/api/v1/newstore/predictions` |
+| Task2 | GET | `/api/v1/newstore/health` |
+| Task2 | POST | `/api/v1/newstore/warmup` |
+| Task2 | GET | `/api/v1/newstore/runtime` |
 
 ---
 
-## 任务2：新店铺预测
+## 3. Root 接口
 
-### 2.1 新店铺销量预测
+### 3.1 获取服务信息
 
-```
-POST /api/v1/newstore/predict
-```
+- 方法：`GET`
+- 路径：`/`
+- 说明：返回服务名、版本和任务入口信息。
 
-**请求体**:
+#### 成功响应示例
+
 ```json
 {
-  "latitude": 35.6812,
-  "longitude": 139.7671,
+  "service": "店铺销量预测系统",
+  "version": "2.0.0",
+  "tasks": {
+    "task1": {
+      "name": "月度销量预测",
+      "endpoint": "/api/v1/monthly",
+      "docs": "/docs#/任务1：月度销量预测"
+    },
+    "task2": {
+      "name": "新店铺预测",
+      "endpoint": "/api/v1/newstore",
+      "docs": "/docs#/任务2：新店铺预测"
+    }
+  }
+}
+```
+
+### 3.2 全局健康检查
+
+- 方法：`GET`
+- 路径：`/health`
+- 说明：仅返回 API 进程级健康，不包含 Task2 模型加载状态。
+
+#### 成功响应示例
+
+```json
+{
+  "status": "healthy",
+  "timestamp": "2026-03-18T20:30:00.000000"
+}
+```
+
+---
+
+## 4. Task1（月度销量预测）接口
+
+### 4.1 获取店铺列表
+
+- 方法：`GET`
+- 路径：`/api/v1/monthly/stores`
+- 说明：返回可用于任务1预测的店铺基础信息。
+
+#### 响应字段
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| storeId | string | 店铺ID |
+| storeName | string | 店铺名称 |
+| latitude | number | 纬度 |
+| longitude | number | 经度 |
+| address | string \| null | 地址（可能为空） |
+| prefecture | string \| null | 都道府县（可能为空） |
+| city | string \| null | 城市（可能为空） |
+
+### 4.2 搜索店铺
+
+- 方法：`GET`
+- 路径：`/api/v1/monthly/stores/search`
+- Query 参数：
+  - `q`（必填，`min_length=1`）：搜索关键词
+- 说明：按店铺ID/名称/地址/城市做包含匹配。
+
+### 4.3 获取单店铺信息
+
+- 方法：`GET`
+- 路径：`/api/v1/monthly/stores/{store_id}`
+- Path 参数：
+  - `store_id`：店铺ID
+- 说明：店铺不存在时返回 `404`（统一错误包装）。
+
+### 4.4 获取预测报告（可触发后台生成）
+
+- 方法：`GET`
+- 路径：`/api/v1/monthly/prediction/{store_id}`
+- Path 参数：
+  - `store_id`：店铺ID
+
+#### 行为说明（关键）
+
+1. 若报告文件已存在，返回“可直接展示”的报告结构。
+2. 若报告不存在且当前未在生成中，接口会立即启动后台生成任务，并返回“占位报告”。
+3. 若该店已在生成中，返回同结构的“生成中占位报告”，包含已耗时信息。
+
+#### 成功响应结构（报告态）
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| storeId | string | 店铺ID |
+| storeName | string | 店铺名称 |
+| errorMetrics.mae | number | MAE |
+| errorMetrics.mape | number | MAPE |
+| errorMetrics.wmape | number | WMAPE |
+| monthlyData[] | array | 月度结果 |
+| monthlyData[].month | string | 预测月份 |
+| monthlyData[].predictionSales | number | 预测销量 |
+| monthlyData[].actualSales | number \| null | 实际销量 |
+| monthlyData[].reasoning | string[] | 推理说明 |
+| generatedAt | string | 响应生成时间（ISO） |
+
+#### 成功响应结构（生成中占位态）
+
+在报告态基础上，额外可能出现：
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| status | string | `generating` |
+| message | string | 生命周期提示 |
+| isPlaceholder | boolean | `true` |
+| hasReflections | boolean \| null | 是否已有完整反思数据 |
+| estimatedTime | string \| null | 估计耗时（`5-10分钟` 或 `10-15分钟`） |
+
+#### 占位态示例
+
+```json
+{
+  "storeId": "330155",
+  "storeName": "蒲田店",
+  "errorMetrics": { "mae": 0.0, "mape": 0.0, "wmape": 0.0 },
+  "monthlyData": [],
+  "generatedAt": "2026-03-18T20:30:00.000000",
+  "status": "generating",
+  "message": "预测报告不存在，已启动后台生成",
+  "isPlaceholder": true,
+  "hasReflections": true,
+  "estimatedTime": "5-10分钟"
+}
+```
+
+### 4.5 批量获取预测报告
+
+- 方法：`POST`
+- 路径：`/api/v1/monthly/prediction/batch`
+- 请求体：
+
+```json
+{
+  "storeIds": ["330155", "271122"]
+}
+```
+
+#### 请求约束
+
+| 字段 | 约束 |
+|---|---|
+| storeIds | 必填，最少1个元素 |
+
+#### 行为说明
+
+- 只返回“当前已存在报告”的店铺。
+- 不会为缺失报告店铺触发后台生成。
+- 如果请求ID都无报告，返回空数组 `[]`。
+
+### 4.6 异步触发报告生成
+
+- 方法：`POST`
+- 路径：`/api/v1/monthly/prediction/{store_id}/generate`
+- Path 参数：
+  - `store_id`：店铺ID
+
+#### 返回状态
+
+| status | 含义 |
+|---|---|
+| exists | 报告已存在，无需生成 |
+| generating | 已在生成中，或本次已成功创建后台任务 |
+
+#### 响应字段
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| store_id | string | 店铺ID |
+| status | string | 生命周期状态 |
+| message | string | 文本说明 |
+| elapsed_seconds | number \| null | 已耗时（仅已在生成中时） |
+| has_reflections | boolean \| null | 是否已有完整反思数据 |
+| estimated_time | string \| null | 预计耗时 |
+
+### 4.7 查询报告生成状态
+
+- 方法：`GET`
+- 路径：`/api/v1/monthly/prediction/{store_id}/status`
+- Path 参数：
+  - `store_id`：店铺ID
+
+#### 返回状态
+
+| status | 含义 |
+|---|---|
+| exists | 报告文件已存在 |
+| generating | 正在后台生成 |
+| not_found | 当前既无报告也无在途任务 |
+
+### 4.8 实时预测（同步执行）
+
+- 方法：`POST`
+- 路径：`/api/v1/monthly/prediction/{store_id}/predict-now`
+- Query 参数：
+  - `skip_train`（可选，默认 `true`）
+
+#### 行为说明
+
+- 直接调用任务1工作流同步预测并返回 `evaluation`。
+- 当 `skip_train=true`：倾向跳过训练阶段。
+- 当 `skip_train=false`：会执行训练流程（耗时更长）。
+
+#### 成功响应示例
+
+```json
+{
+  "store_id": "330155",
+  "status": "success",
+  "message": "预测完成",
+  "evaluation": {}
+}
+```
+
+#### 常见错误
+
+- `503`：任务1模块不可用（提示改走 `/generate` 异步接口）
+- `500`：预测失败或异常
+
+### 4.9 运行列表
+
+- 方法：`GET`
+- 路径：`/api/v1/monthly/runs`
+- Query 参数：
+  - `limit`（默认 `20`，范围 `1..200`）
+  - `offset`（默认 `0`，`>=0`）
+  - `shop_id`（可选）
+
+#### 响应字段
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| total | number | 总记录数 |
+| limit | number | 分页大小 |
+| offset | number | 分页偏移 |
+| runs[] | array | 运行摘要 |
+| runs[].run_id | string | 运行ID |
+| runs[].created_at | string \| null | 创建时间 |
+| runs[].updated_at | string \| null | 更新时间 |
+| runs[].shop_id | string \| null | 店铺ID |
+| runs[].shop_name | string \| null | 店铺名 |
+| runs[].mode | string \| null | 运行模式 |
+| runs[].status | string | `completed/running/failed/unknown` |
+| runs[].stage_count | number | 阶段总数 |
+| runs[].completed_stage_count | number | 已完成阶段数 |
+
+### 4.10 运行总览
+
+- 方法：`GET`
+- 路径：`/api/v1/monthly/runs/overview`
+- Query 参数：
+  - `scan_limit`（默认 `100`，范围 `1..2000`）
+  - `shop_id`（可选）
+
+#### 说明
+
+- 聚合输出状态分布、最近失败、关键阶段耗时统计和当前活跃生成任务。
+
+#### 关键字段
+
+| 字段 | 说明 |
+|---|---|
+| status_counts | 各状态计数 |
+| latest_run | 最近一次运行摘要 |
+| latest_failed_run | 最近失败运行摘要 |
+| key_stage_metrics | 阶段耗时统计（samples/avg_sec/p95_sec/max_sec） |
+| active_prediction_jobs | 当前后台生成中的店铺与已耗时 |
+
+### 4.11 运行看板
+
+- 方法：`GET`
+- 路径：`/api/v1/monthly/runs/dashboard`
+- Query 参数：
+  - `scan_limit`（默认 `200`，范围 `1..5000`）
+  - `recent_limit`（默认 `20`，范围 `1..200`）
+  - `shop_id`（可选）
+
+#### 说明
+
+- 返回 `overview + timeline + failure_summary`，适合前端单页治理面板。
+
+### 4.12 运行 Manifest
+
+- 方法：`GET`
+- 路径：`/api/v1/monthly/runs/{run_id}/manifest`
+- 说明：返回指定 run 的 `manifest.json` 原始内容（结构允许扩展字段）。
+
+### 4.13 运行 Progress
+
+- 方法：`GET`
+- 路径：`/api/v1/monthly/runs/{run_id}/progress`
+- 说明：返回指定 run 的 `progress.json` 原始内容（含阶段状态、耗时、错误等）。
+
+### 4.14 运行 Events
+
+- 方法：`GET`
+- 路径：`/api/v1/monthly/runs/{run_id}/events`
+- Query 参数：
+  - `limit`（默认 `200`，范围 `1..2000`）
+  - `offset`（默认 `0`，`>=0`）
+
+#### 说明
+
+- 读取并分页 `events.jsonl`。
+- 若事件文件不存在，返回空列表，不报错。
+
+### 4.15 运行 Checkpoints 列表
+
+- 方法：`GET`
+- 路径：`/api/v1/monthly/runs/{run_id}/checkpoints`
+- 说明：返回阶段快照文件列表（`stage/file/size_bytes/updated_at`）。
+
+### 4.16 运行 Checkpoint 明细
+
+- 方法：`GET`
+- 路径：`/api/v1/monthly/runs/{run_id}/checkpoints/{stage}`
+- 说明：返回指定阶段快照 JSON 内容（结构因阶段不同而不同）。
+
+---
+
+## 5. Task2（新店铺预测）接口
+
+### 5.1 新店铺预测
+
+- 方法：`POST`
+- 路径：`/api/v1/newstore/predict`
+
+#### 请求体结构
+
+```json
+{
+  "latitude": 35.6762,
+  "longitude": 139.6503,
   "characteristics": {
     "population": 50000,
     "storeLocation": "商业",
     "storeType": "1",
     "complexFacilities": "有",
     "parkingAvailable": "有",
-    "storefrontArea": 150.5,
+    "storefrontArea": 150,
     "rent": 500000
   },
   "poiCounts": {
-    "office": 10,
-    "industrialLogistics": 5,
-    "educationCulture": 8,
-    "tourism": 3,
-    "retailDining": 20
+    "office": 25,
+    "industrialLogistics": 8,
+    "educationCulture": 12,
+    "tourism": 5,
+    "retailDining": 45
   }
 }
 ```
 
-**字段说明**:
+#### 请求字段约束
 
-| 字段 | 类型 | 说明 | 可选值 |
-|------|------|------|--------|
-| latitude | float | 纬度 | - |
-| longitude | float | 经度 | - |
-| population | int | 人口数量 | - |
-| storeLocation | string | 店铺位置 | 住宅/商业/郊外/车站前 |
-| storeType | string | 店铺类型 | 1=建筑内/2=路边 |
-| complexFacilities | string | 复合设施 | 有/无 |
-| parkingAvailable | string | 停车场 | 有/无 |
-| storefrontArea | float | 店面面积（㎡） | - |
-| rent | float | 房租（日元） | - |
-| office | int | 办公POI数量 | - |
-| industrialLogistics | int | 工业物流POI数量 | - |
-| educationCulture | int | 教育文化POI数量 | - |
-| tourism | int | 旅游POI数量 | - |
-| retailDining | int | 零售餐饮POI数量 | - |
+| 字段 | 类型 | 约束 |
+|---|---|---|
+| latitude | number | 必填，`-90 <= latitude <= 90` |
+| longitude | number | 必填，`-180 <= longitude <= 180` |
+| characteristics.population | number | 必填，`> 0` |
+| characteristics.storeLocation | string | 必填，去空白后不能为空 |
+| characteristics.storeType | string | 必填，去空白后不能为空 |
+| characteristics.complexFacilities | string | 必填，去空白后不能为空 |
+| characteristics.parkingAvailable | string | 必填，去空白后不能为空 |
+| characteristics.storefrontArea | number | 必填，`> 0` |
+| characteristics.rent | number | 必填，`> 0` |
+| poiCounts.office | number | 可选，默认0，`>=0` |
+| poiCounts.industrialLogistics | number | 可选，默认0，`>=0` |
+| poiCounts.educationCulture | number | 可选，默认0，`>=0` |
+| poiCounts.tourism | number | 可选，默认0，`>=0` |
+| poiCounts.retailDining | number | 可选，默认0，`>=0` |
 
-**响应示例**:
+#### 入参标准化映射（后端内部）
+
+| 前端字段 | 后端标准字段 | 规则 |
+|---|---|---|
+| `storeLocation` | `store_location` | 例如 `商业 -> 商店街`，`车站前 -> 駅前` |
+| `storeType` | `store_type` | `1 -> Building`，`2 -> Roadside` |
+| `complexFacilities` | `complex_facilities` | `有/yes/1 -> Yes`，`无/no/0 -> No` |
+| `parkingAvailable` | `parking` | 同上 |
+| `poiCounts.*` | `poi_counts.*` | 字段名转 snake_case |
+
+#### 成功响应结构
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| top1_prediction | number | Top1预测值 |
+| top2_avg | number | Top2累积平均 |
+| top3_avg | number | Top3累积平均（兼容字段） |
+| top4_avg | number | Top4累积平均（兼容字段） |
+| top5_avg | number | Top5累积平均（兼容字段） |
+| similar_stores[] | array | 相似店铺列表 |
+| similar_stores[].store_id | string | 店铺ID |
+| similar_stores[].store_name | string | 店铺名称 |
+| similar_stores[].latitude | number | 纬度 |
+| similar_stores[].longitude | number | 经度 |
+| similar_stores[].avg_sales | number \| null | 参考基线销量 |
+| similar_stores[].predicted_sales | number \| null | 该参考店铺对应预测值 |
+
+#### 成功响应示例
+
 ```json
 {
-  "new_store_id": "NS_20260313213821",
-  "top1_prediction": 15000000.0,
-  "top2_avg": 14500000.0,
-  "top3_avg": 14200000.0,
-  "top4_avg": 13800000.0,
-  "top5_avg": 13500000.0,
   "similar_stores": [
     {
-      "store_id": "271122",
-      "store_name": "島之内店",
-      "similarity_score": 0.95,
-      "avg_sales": 15000000.0,
-      "satellite_image_path": "data/satellite_images/271122.png",
-      "predicted_sales": 15000000.0,
-      "population": 50000,
-      "store_location": "商业",
-      "store_type": "1",
-      "complex_facilities": "有",
-      "parking": "有",
-      "storefront_area": 150.0,
-      "rent": 500000.0,
-      "poi_office": 10,
-      "poi_industrial": 5,
-      "poi_education": 8,
-      "poi_retail": 20,
-      "poi_tourism": 3
+      "store_id": "274316",
+      "store_name": "鴻池本町店",
+      "latitude": 34.68,
+      "longitude": 135.54,
+      "avg_sales": 7496324.694,
+      "predicted_sales": 5620000.0
     }
   ],
-  "reasoning": "综合推理过程..."
+  "top1_prediction": 5620000.0,
+  "top2_avg": 6450000.0,
+  "top3_avg": 5183333.333333333,
+  "top4_avg": 5092500.0,
+  "top5_avg": 4930000.0
 }
 ```
 
-**预测流程**:
-1. 下载指定位置的卫星图
-2. 使用SatCLIP提取图像特征
-3. FAISS检索Top5相似店铺（相同店舗立地）
-4. LLM多轮预测
-5. 返回预测结果
+#### 超时与降级策略（代码真实行为）
 
-### 2.2 获取预测结果
+1. 总预测超时预算：`NEWSTORE_PREDICT_TIMEOUT_SEC`（默认 `540` 秒）。
+2. 服务初始化预算：`NEWSTORE_INIT_TIMEOUT_SEC`（默认 `8` 秒，且不超过总预算）。
+3. 初始化阶段超时或 `503`：优先走候选店铺快速预测（metadata/FAISS 降级路径）。
+4. 预测阶段超时：返回候选店铺快速预测结果。
+5. 若候选快速预测失败：返回 mock（此路径用于兜底，避免整请求硬失败）。
+6. 若开启 `NEWSTORE_FORCE_MOCK_PREDICT=true`：直接 mock，不走真实流程。
+7. 若开启 `NEWSTORE_ALLOW_MOCK_FALLBACK=true`：初始化 `503` 场景允许回退 mock。
 
-```
-GET /api/v1/newstore/predictions/{store_id}
-```
+### 5.2 查询候选店铺
 
-**说明**: 获取已保存的预测结果
+- 方法：`GET`
+- 路径：`/api/v1/newstore/candidate-stores/{store_location}`
+- Path 参数：
+  - `store_location`：输入店舗立地（可传中文/日文/英文映射值）
+- Query 参数：
+  - `limit`（默认 `200`，范围 `1..2000`）
 
-**响应**: 完整的预测结果JSON
+#### 响应字段
 
-### 2.3 获取预测结果列表
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| store_location | string | 标准化后的店舗立地 |
+| requested_store_location | string | 原始请求值 |
+| count | number | 候选数量 |
+| candidates | array | 候选店铺列表 |
+| degraded_mode | boolean \| null | 是否走降级路径 |
+| service_initialized | boolean \| null | 服务是否已初始化 |
+| mode | string \| null | 例如 `lightweight_probe` |
+| note | string \| null | 附加说明 |
 
-```
-GET /api/v1/newstore/predictions?limit=10&offset=0
-```
+#### 行为说明
 
-**参数**:
-- `limit` (可选): 返回数量，默认10，范围1-100
-- `offset` (可选): 偏移量，默认0
+- 该接口默认启用“轻量探针”。
+- 当 Task2 服务未初始化时，优先直接走 metadata/FAISS 降级候选查询，避免首次请求触发重模型初始化。
 
-**注意**: 
-- 参数必须提供值，如 `?limit=10&offset=0`
-- 不要使用空参数如 `?limit&offset`（会导致422错误）
-- 可以完全省略参数使用默认值
+### 5.3 查询单个预测明细
 
-**响应示例**:
+- 方法：`GET`
+- 路径：`/api/v1/newstore/predictions/{store_id}`
+- Path 参数：
+  - `store_id`：新店铺ID（如 `NS_20260318194218`）
+
+#### 行为说明
+
+- 直接读取 `results/task2_predictions/{store_id}.json` 并原样返回。
+- 文件不存在返回 `404`。
+
+#### 常见返回结构（示例键）
+
 ```json
 {
-  "total": 25,
-  "limit": 10,
-  "offset": 0,
-  "predictions": [
-    {
-      "store_id": "NS_20260313213821",
-      "prediction_time": "2026-03-13T21:38:21",
-      "top1_prediction": 15000000.0,
-      "location": {
-        "latitude": 35.6812,
-        "longitude": 139.7671
-      },
-      "store_location": "商业"
-    }
-  ]
+  "prediction_info": {},
+  "input_data": {},
+  "prediction_results": {},
+  "similar_stores": [],
+  "reasoning": ""
 }
 ```
 
-### 2.4 健康检查
+### 5.4 查询预测列表
 
-```
-GET /api/v1/newstore/health
-```
+- 方法：`GET`
+- 路径：`/api/v1/newstore/predictions`
+- Query 参数：
+  - `limit`（默认 `10`，范围 `1..100`）
+  - `offset`（默认 `0`，`>=0`）
 
-**响应示例**:
-```json
-{
-  "status": "healthy",
-  "faiss_loaded": true,
-  "faiss_index_size": 102,
-  "service_initialized": true,
-  "warmup": {
-    "state": "succeeded",
-    "attempts": 1,
-    "error": null,
-    "started_at": "2026-03-18T15:10:00",
-    "finished_at": "2026-03-18T15:10:04",
-    "service_initialized": true
-  },
-  "latest_prediction_metrics": {
-    "status": "success",
-    "total_ms": 2310.5,
-    "stage_ms": {
-      "download_satellite": 512.3,
-      "image_embedding": 240.7,
-      "faiss_search": 35.6,
-      "llm_predict": 1360.2
-    }
-  }
-}
-```
+#### 响应字段
 
-### 2.5 运行时状态（观测）
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| total | number | 总数 |
+| limit | number | 分页大小 |
+| offset | number | 分页偏移 |
+| predictions[] | array | 列表项 |
+| predictions[].store_id | string | 新店铺ID |
+| predictions[].prediction_time | string | 预测时间 |
+| predictions[].top1_prediction | number | Top1预测值 |
+| predictions[].location.latitude | number | 纬度 |
+| predictions[].location.longitude | number | 经度 |
+| predictions[].store_location | string \| null | 店舗立地 |
 
-```
-GET /api/v1/newstore/runtime
-```
+#### 兼容说明
 
-**说明**: 返回 Task2 的运行时快照（是否已初始化、预热状态、最近一次预测阶段耗时）。
+- 历史文件里若位置是 `lat/lon`，后端会归一化为 `latitude/longitude` 输出。
 
-### 2.6 手动预热（可选）
+### 5.5 Task2 健康检查
 
-```
-POST /api/v1/newstore/warmup?force=false
-```
+- 方法：`GET`
+- 路径：`/api/v1/newstore/health`
 
-**说明**:
-- `force=false`：已预热成功时不会重复触发
-- `force=true`：强制再次触发后台预热
+#### 响应字段（统一包含运行态）
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| status | string | `healthy` / `unhealthy` |
+| faiss_loaded | boolean \| null | FAISS 是否已加载 |
+| faiss_index_size | number \| null | 索引大小 |
+| mode | string \| null | 例如 `lightweight_probe` |
+| missing_files | string[] \| null | 缺失文件列表 |
+| error | string \| null | 错误信息 |
+| service_initialized | boolean | 服务是否已初始化 |
+| service_initializing | boolean \| null | 是否在初始化中 |
+| warmup | object | 预热状态 |
+| latest_prediction_metrics | object \| null | 最近一次预测指标 |
+
+#### 行为说明
+
+- 该接口默认启用轻量探针模式：服务未初始化时不强制拉起重模型。
+- 若环境变量缺失或索引文件缺失，返回 `503`。
+
+### 5.6 触发预热
+
+- 方法：`POST`
+- 路径：`/api/v1/newstore/warmup`
+- Query 参数：
+  - `force`（默认 `false`）
+
+#### 行为说明
+
+- `force=false`：若已成功预热，通常不会重复触发。
+- `force=true`：强制重新触发后台预热。
+
+#### 响应字段
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| started | boolean | 本次请求是否真正触发了预热 |
+| service_initialized | boolean | 当前服务初始化状态 |
+| service_initializing | boolean \| null | 是否正在初始化 |
+| warmup | object | 预热状态详情 |
+| latest_prediction_metrics | object \| null | 最近预测指标 |
+
+### 5.7 运行时状态
+
+- 方法：`GET`
+- 路径：`/api/v1/newstore/runtime`
+
+#### 响应字段
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| service_initialized | boolean | 服务是否已初始化 |
+| service_initializing | boolean \| null | 是否正在初始化 |
+| warmup.state | string | `idle/running/succeeded/failed` |
+| warmup.error | string \| null | 预热错误信息 |
+| warmup.attempts | number | 预热尝试次数 |
+| warmup.started_at | string \| null | 预热开始时间 |
+| warmup.finished_at | string \| null | 预热结束时间 |
+| warmup.service_initialized | boolean | 预热时服务状态 |
+| latest_prediction_metrics | object \| null | 最近预测耗时与分阶段指标 |
 
 ---
 
-## 错误响应
+## 6. 前端联调重点注意事项
 
-所有接口在出错时返回标准错误格式：
+### 6.1 Task1 的“报告态”和“生成态”是同一接口返回
 
-```json
-{
-  "detail": "错误描述信息"
-}
-```
+`GET /api/v1/monthly/prediction/{store_id}` 始终返回报告结构，但生成中时会带：
 
-**常见HTTP状态码**:
-- `200`: 成功
-- `400`: 请求参数错误
-- `404`: 资源不存在
-- `500`: 服务器内部错误
-- `503`: 服务不可用
+- `status="generating"`
+- `isPlaceholder=true`
+- `monthlyData=[]`
+
+前端应先判断 `isPlaceholder` / `status`，再决定是否展示报告详情。
+
+### 6.2 Task2 报告页字段兼容
+
+`POST /api/v1/newstore/predict` 当前明确返回以下兼容字段：
+
+- `top1_prediction`、`top2_avg`、`top3_avg`、`top4_avg`、`top5_avg`
+- `similar_stores[].avg_sales`
+- `similar_stores[].predicted_sales`
+- `similar_stores[].latitude`
+- `similar_stores[].longitude`
+
+### 6.3 422 错误体格式不同
+
+参数校验失败（422）是 FastAPI 默认 `detail[]` 数组，不是统一 `success:false` 包装。
 
 ---
 
-## 环境变量配置
+## 7. 环境变量（与接口行为强相关）
 
-运行API需要配置以下环境变量（`.env`文件）：
+### 7.1 Task2 必填
+
+| 变量 | 说明 |
+|---|---|
+| MAPBOX_TOKEN | 卫星图下载 |
+| OPENAI_API_KEY | LLM 调用 |
+| OPENAI_BASE_URL | LLM 服务地址 |
+| OPENAI_MODEL | 模型名 |
+
+### 7.2 Task2 常用可选
+
+| 变量 | 默认值 | 说明 |
+|---|---|---|
+| FAISS_INDEX_PATH | `vector_db/faiss_index.faiss` | 索引路径 |
+| METADATA_PATH | `vector_db/store_metadata.csv` | 元数据路径 |
+| NEWSTORE_PREDICT_TIMEOUT_SEC | `540` | 总超时预算 |
+| NEWSTORE_INIT_TIMEOUT_SEC | `8` | 初始化超时预算 |
+| NEWSTORE_ALLOW_MOCK_FALLBACK | `false` | 允许 503 回退 mock |
+| NEWSTORE_FORCE_MOCK_PREDICT | `false` | 强制 mock 预测 |
+| TASK2_WARMUP_ON_STARTUP | `false` | 启动时自动预热 |
+
+### 7.3 全局可选
+
+| 变量 | 默认值 | 说明 |
+|---|---|---|
+| ENABLE_DOUBLE_API_PREFIX_ALIAS | `true` | 开启 `/api/api/v1/*` 别名 |
+| CORS_ALLOW_ORIGINS | 本地常用端口列表 | CORS 白名单 |
+| DEBUG_REQUEST_LOG | `false` | 是否打印请求调试日志 |
+
+---
+
+## 8. 启动与检查
 
 ```bash
-# OpenAI配置
-OPENAI_API_KEY=your_api_key
-OPENAI_BASE_URL=https://api.openai.com/v1
-OPENAI_MODEL=gpt-4
-
-# Mapbox配置（任务2需要）
-MAPBOX_TOKEN=your_mapbox_token
-
-# FAISS索引路径（任务2需要）
-FAISS_INDEX_PATH=vector_db/faiss_index.faiss
-METADATA_PATH=vector_db/store_metadata.csv
-```
-
----
-
-## 启动服务
-
-```bash
-# 安装依赖
 pip install -r requirements.txt
-
-# 启动API服务
 python -m api.main
-
-# 或使用uvicorn
-uvicorn api.main:app --host 0.0.0.0 --port 8000 --reload
 ```
 
-服务启动后访问：
-- API文档: http://localhost:8000/docs
-- 健康检查: http://localhost:8000/health
+启动后建议先验证：
+
+- `GET /health`
+- `GET /api/v1/newstore/health`
+- `GET /api/v1/monthly/stores`

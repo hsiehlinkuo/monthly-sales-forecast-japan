@@ -57,6 +57,11 @@ Array<{
     reasoning?: string[]
   }>
   generatedAt: Date
+  status?: "ready" | "generating"
+  message?: string
+  isPlaceholder?: boolean
+  hasReflections?: boolean
+  estimatedTime?: string
 }
 ```
 
@@ -77,6 +82,11 @@ Array<{
     reasoning: List[str]
   }>
   generatedAt: str
+  status: Optional[str]
+  message: Optional[str]
+  isPlaceholder: Optional[bool]
+  hasReflections: Optional[bool]
+  estimatedTime: Optional[str]
 }
 ```
 
@@ -124,10 +134,16 @@ Array<{
   similar_stores: Array<{
     store_id: string
     store_name: string
-    // 前端还会尝试访问 latitude, longitude
+    latitude: number
+    longitude: number
+    avg_sales: number
+    predicted_sales: number | null
   }>
   top1_prediction: number
   top2_avg: number
+  top3_avg: number
+  top4_avg: number
+  top5_avg: number
 }
 ```
 
@@ -139,17 +155,22 @@ Array<{
     store_name: str
     latitude: float
     longitude: float
+    avg_sales: float
+    predicted_sales: Optional[float]
   }>
   top1_prediction: float
   top2_avg: float
+  top3_avg: float
+  top4_avg: float
+  top5_avg: float
 }
 ```
 
 **修复内容**:
 - ✅ 请求格式完全匹配（使用驼峰命名）
 - ❌ 缺少 `latitude`, `longitude` → ✅ 已添加
-- ❌ 多余的 `avg_sales`, `predicted_sales` → ✅ 已移除
-- ❌ 多余的 `top3_avg`, `top4_avg`, `top5_avg` → ✅ 已移除
+- ✅ `avg_sales`, `predicted_sales`（前端报告页依赖）已补齐
+- ✅ `top3_avg`, `top4_avg`, `top5_avg`（前端报告页依赖）已补齐
 
 **状态**: ✅ **已修复匹配**
 
@@ -185,14 +206,18 @@ def transform_report_to_frontend_format(raw_data: dict) -> dict:
 class SimilarStoreAPI(BaseModel):
     store_id: str
     store_name: str
-    latitude: float = Field(default=0.0)  # 新增
-    longitude: float = Field(default=0.0)  # 新增
+    latitude: float = Field(default=0.0)
+    longitude: float = Field(default=0.0)
+    avg_sales: Optional[float] = None
+    predicted_sales: Optional[float] = None
 
 class NewStorePredictionAPIResponse(BaseModel):
     similar_stores: List[SimilarStoreAPI]
     top1_prediction: float
     top2_avg: float
-    # 移除了 top3_avg, top4_avg, top5_avg
+    top3_avg: float
+    top4_avg: float
+    top5_avg: float
 ```
 
 ### 3. 模拟数据生成

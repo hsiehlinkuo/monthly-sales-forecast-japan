@@ -105,6 +105,20 @@ app.include_router(
     tags=["任务2：新店铺预测"]
 )
 
+# 兼容某些前端将 VITE_API_BASE_URL 配置为 `.../api` 后又拼接 `/api/v1/...` 的情况。
+# 开启后可同时支持 `/api/v1/*` 与 `/api/api/v1/*` 两套路径。
+if os.getenv("ENABLE_DOUBLE_API_PREFIX_ALIAS", "true").lower() == "true":
+    app.include_router(
+        task1_monthly.router,
+        prefix="/api/api/v1/monthly",
+        include_in_schema=False,
+    )
+    app.include_router(
+        task2_newstore.router,
+        prefix="/api/api/v1/newstore",
+        include_in_schema=False,
+    )
+
 
 @app.on_event("startup")
 async def task2_startup_warmup():

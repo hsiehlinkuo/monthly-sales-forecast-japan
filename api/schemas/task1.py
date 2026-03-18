@@ -147,6 +147,11 @@ class Task1PredictionReportFrontend(BaseModel):
     errorMetrics: Task1ErrorMetrics = Field(..., description="误差指标")
     monthlyData: List[Task1MonthlyDataItem] = Field(default_factory=list, description="月度数据")
     generatedAt: str = Field(..., description="生成时间")
+    status: Optional[str] = Field(None, description="报告状态（ready/generating）")
+    message: Optional[str] = Field(None, description="状态说明")
+    isPlaceholder: Optional[bool] = Field(None, description="是否为占位报告")
+    hasReflections: Optional[bool] = Field(None, description="是否已有反思数据（生成中）")
+    estimatedTime: Optional[str] = Field(None, description="预计生成耗时（生成中）")
 
 
 class Task1PredictionLifecycleResponse(BaseModel):

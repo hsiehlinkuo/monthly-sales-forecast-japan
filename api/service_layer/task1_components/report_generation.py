@@ -65,15 +65,20 @@ def generate_prediction_report(
     *,
     project_root: Path,
     check_has_reflections_fn: Callable[[str], bool],
+    skip_train: bool | None = None,
 ) -> bool:
     """
     调用预测代码生成报告（subprocess方式，兼容保留）。
     """
     try:
-        has_reflections = check_has_reflections_fn(store_id)
+        if skip_train is None:
+            has_reflections = check_has_reflections_fn(store_id)
+            skip_train = has_reflections
+        else:
+            has_reflections = bool(skip_train)
         cmd = ["python3", "task1_monthly_prediction/run.py", "--shop-id", store_id]
 
-        if has_reflections:
+        if skip_train:
             cmd.append("--skip-train")
             log_info(f"店铺 {store_id} 已有reflection文件，跳过训练阶段")
         else:
@@ -108,6 +113,7 @@ async def generate_prediction_report_async(
     fallback_generate_fn: Callable[[str], bool],
     check_has_reflections_fn: Callable[[str], bool],
     predictions_root: Path,
+    skip_train: bool | None = None,
 ) -> bool:
     """
     异步调用预测代码生成报告（优先API适配器）。
@@ -115,17 +121,28 @@ async def generate_prediction_report_async(
     if not task1_available or quick_predict_async_fn is None:
         log_warning("任务1模块不可用，回退到subprocess方式")
         loop = asyncio.get_event_loop()
-        return await loop.run_in_executor(None, fallback_generate_fn, store_id)
+        def _fallback_call():
+            try:
+                return fallback_generate_fn(store_id, skip_train=skip_train)
+            except TypeError:
+                # 兼容旧签名：fallback_generate_fn(store_id)
+                return fallback_generate_fn(store_id)
+
+        return await loop.run_in_executor(None, _fallback_call)
 
     try:
-        has_reflections = check_has_reflections_fn(store_id)
+        if skip_train is None:
+            has_reflections = check_has_reflections_fn(store_id)
+            skip_train = has_reflections
+        else:
+            has_reflections = bool(skip_train)
         log_info(f"开始异步预测: 店铺 {store_id}")
-        if has_reflections:
+        if skip_train:
             log_info(f"店铺 {store_id} 已有reflection文件，跳过训练阶段")
         else:
             log_info(f"店铺 {store_id} 没有reflection文件，执行完整训练")
 
-        evaluation = await quick_predict_async_fn(shop_id=store_id, skip_train=has_reflections)
+        evaluation = await quick_predict_async_fn(shop_id=store_id, skip_train=skip_train)
         if not evaluation:
             log_error(f"店铺 {store_id} 预测报告生成失败")
             return False

@@ -21,7 +21,7 @@ You are a senior store development and data analyst for Hokka Hokka Tei, a major
 
 2. Context-similar store feature profile (JSON object):
 {{
-  "crowd flow around the store": {reference_store.population or 0},
+  "population around the store (demand proxy)": {reference_store.population or 0},
   "store location category": "{reference_store.store_location or 'unknown'}",
   "store type / building form": "{reference_store.store_type or 'unknown'}",
   "located in complex facility": "{reference_store.complex_facilities or 'No'}",
@@ -39,7 +39,7 @@ You are a senior store development and data analyst for Hokka Hokka Tei, a major
 
 3. New store feature profile (JSON object):
 {{
-  "crowd flow around the store": {new_store_attrs.get('population', 0)},
+  "population around the store (demand proxy)": {new_store_attrs.get('population', 0)},
   "store location category": "{new_store_attrs.get('store_location', 'unknown')}",
   "store type / building form": "{new_store_attrs.get('store_type', 'unknown')}",
   "located in complex facility": "{complex_facilities}",
@@ -94,4 +94,3 @@ Your answer should strictly follow the provided template:
 </Instruction>
 """
     return prompt
-

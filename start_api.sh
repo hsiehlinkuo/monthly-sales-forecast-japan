@@ -23,10 +23,10 @@ set -a
 source .env
 set +a
 
-# 检查必需的环境变量
+# 检查关键环境变量
 echo ""
 echo "1. 检查环境变量..."
-required_vars=("MAPBOX_TOKEN" "OPENAI_API_KEY" "LLM_API_KEY")
+required_vars=("MAPBOX_TOKEN" "OPENAI_API_KEY")
 missing_vars=()
 
 for var in "${required_vars[@]}"; do
@@ -41,7 +41,12 @@ if [ ${#missing_vars[@]} -gt 0 ]; then
     echo "请在.env文件中配置这些变量"
     exit 1
 fi
-echo "✓ 所有必需的环境变量已设置"
+echo "✓ 关键环境变量已设置"
+
+# LLM_API_KEY 可选（任务1会回退使用 OPENAI_API_KEY）
+if [ -z "${LLM_API_KEY}" ]; then
+    echo "⚠ LLM_API_KEY 未设置，将回退使用 OPENAI_API_KEY"
+fi
 
 # 检查Python版本
 echo ""

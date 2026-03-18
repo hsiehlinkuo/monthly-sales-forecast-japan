@@ -40,7 +40,13 @@ class _FakeLlmService:
     model = "test-model"
     parallelism = 2
 
-    def predict_sales(self, _satellite_image_path, _request_data, similar_stores):
+    def predict_sales(
+        self,
+        _satellite_image_path,
+        _request_data,
+        similar_stores,
+        _deadline_monotonic=None,
+    ):
         return {
             "predictions": [
                 {

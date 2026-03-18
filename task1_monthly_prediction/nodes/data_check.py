@@ -234,6 +234,12 @@ class DataChecker:
             # 获取有数据的月份
             if "month" in df.columns:
                 months = extract_promotion_months(df["month"].dropna().unique().tolist())
+            elif "createdAt" in df.columns:
+                month_series = pd.to_datetime(df["createdAt"], errors="coerce").dt.strftime("%Y%m")
+                months = extract_promotion_months(month_series.dropna().unique().tolist())
+            elif "created_at" in df.columns:
+                month_series = pd.to_datetime(df["created_at"], errors="coerce").dt.strftime("%Y%m")
+                months = extract_promotion_months(month_series.dropna().unique().tolist())
             else:
                 months = []
             

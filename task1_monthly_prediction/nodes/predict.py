@@ -12,6 +12,7 @@ try:
     from state import GraphState, PredictionResult
     from utils.prompt_builder import PromptBuilder
     from utils.llm_client import LLMClient
+    from utils.run_governance import emit_active_event
     from nodes.predict_components import (
         append_prediction_result,
         build_prediction_result_item,
@@ -23,6 +24,7 @@ except ModuleNotFoundError:
     from task1_monthly_prediction.state import GraphState, PredictionResult
     from task1_monthly_prediction.utils.prompt_builder import PromptBuilder
     from task1_monthly_prediction.utils.llm_client import LLMClient
+    from task1_monthly_prediction.utils.run_governance import emit_active_event
     from task1_monthly_prediction.nodes.predict_components import (
         append_prediction_result,
         build_prediction_result_item,
@@ -30,6 +32,38 @@ except ModuleNotFoundError:
         extract_prediction_fields,
         normalize_reasoning,
     )
+
+
+def _messages_has_image(messages) -> bool:
+    for msg in messages:
+        content = msg.get("content")
+        if isinstance(content, list):
+            for part in content:
+                if isinstance(part, dict) and part.get("type") == "image_url":
+                    return True
+    return False
+
+
+def _summarize_sales_payload(sales_json: dict) -> dict:
+    if not isinstance(sales_json, dict):
+        return {
+            "sales_keys": [],
+            "has_sales_level": False,
+            "has_menu_current": False,
+            "has_menu_change_next": False,
+            "has_traffic_current": False,
+            "has_traffic_next": False,
+        }
+
+    keys = list(sales_json.keys())
+    return {
+        "sales_keys": keys,
+        "has_sales_level": "sales level in current month" in sales_json,
+        "has_menu_current": "menu in current month" in sales_json,
+        "has_menu_change_next": "menu change in the next month" in sales_json,
+        "has_traffic_current": "surrounding crowd flow volume in current month" in sales_json,
+        "has_traffic_next": "surrounding crowd flow volume in the next month" in sales_json,
+    }
 
 
 def predict_initial(state: GraphState) -> dict:
@@ -58,6 +92,23 @@ def predict_initial(state: GraphState) -> dict:
             trend=month_data["trend"],
             satellite_base64=state.get("satellite_image_base64"),
             promotion_data=month_data.get("promotion_json"),
+        )
+
+        payload_summary = _summarize_sales_payload(month_data.get("sales_json", {}))
+        emit_active_event(
+            "task1_llm_payload_prepared",
+            node="predict_initial",
+            phase=state.get("current_phase"),
+            month=month,
+            prompt_type=prompt_type,
+            shop_id=state.get("shop_id"),
+            shop_name=state.get("shop_name"),
+            trend=month_data.get("trend"),
+            has_satellite_input=bool(state.get("satellite_image_base64")),
+            has_promotion_input=month_data.get("promotion_json") is not None,
+            reflection_count=0,
+            message_has_image=_messages_has_image(messages),
+            **payload_summary,
         )
         
         # 调用LLM
@@ -124,6 +175,12 @@ def predict_with_reflection(state: GraphState) -> dict:
     
     if not relevant_reflections:
         log_info(f"[predict_with_reflection] 无反思记录，使用初始预测结果")
+        emit_active_event(
+            "task1_predict_reflection_bypassed",
+            month=month,
+            prompt_type=month_data.get("prompt_type", state["shop_data"]["prompt_type"]),
+            reason="no_same_month_reflection",
+        )
         # 即使没有反思记录，也要记录结果（使用初始预测）
         current_prediction = state.get("current_prediction")
         if current_prediction:
@@ -155,6 +212,23 @@ def predict_with_reflection(state: GraphState) -> dict:
             reflections=relevant_reflections,
             satellite_base64=state.get("satellite_image_base64"),
             promotion_data=month_data.get("promotion_json"),
+        )
+
+        payload_summary = _summarize_sales_payload(month_data.get("sales_json", {}))
+        emit_active_event(
+            "task1_llm_payload_prepared",
+            node="predict_with_reflection",
+            phase=state.get("current_phase"),
+            month=month,
+            prompt_type=prompt_type,
+            shop_id=state.get("shop_id"),
+            shop_name=state.get("shop_name"),
+            trend=month_data.get("trend"),
+            has_satellite_input=bool(state.get("satellite_image_base64")),
+            has_promotion_input=month_data.get("promotion_json") is not None,
+            reflection_count=len(relevant_reflections),
+            message_has_image=_messages_has_image(messages),
+            **payload_summary,
         )
         
         # 调用LLM

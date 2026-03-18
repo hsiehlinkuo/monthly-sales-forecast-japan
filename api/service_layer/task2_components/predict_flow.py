@@ -1,5 +1,7 @@
+import asyncio
 import os
 import random
+import time
 from typing import Callable, TYPE_CHECKING
 
 from fastapi import HTTPException
@@ -9,6 +11,143 @@ from api.schemas import NewStorePredictionAPIResponse, NewStoreRequest, SimilarS
 
 if TYPE_CHECKING:
     from task2_newstore_prediction.services.prediction_service import NewStorePredictionService
+
+
+def _safe_float(value, default: float = 0.0) -> float:
+    try:
+        if value is None:
+            return default
+        return float(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _optional_float(value):
+    try:
+        if value is None:
+            return None
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _compute_top_averages(values: list[float]) -> tuple[float, float, float, float, float]:
+    if not values:
+        return (0.0, 0.0, 0.0, 0.0, 0.0)
+
+    running_sum = 0.0
+    avgs: list[float] = []
+    for idx, value in enumerate(values, start=1):
+        running_sum += value
+        avgs.append(running_sum / idx)
+
+    while len(avgs) < 5:
+        avgs.append(avgs[-1])
+    return avgs[0], avgs[1], avgs[2], avgs[3], avgs[4]
+
+
+def _predict_timeout_seconds() -> float:
+    raw = os.getenv("NEWSTORE_PREDICT_TIMEOUT_SEC", "540")
+    try:
+        timeout = float(raw)
+    except (TypeError, ValueError):
+        timeout = 540.0
+    return timeout if timeout > 0 else 540.0
+
+
+def _service_init_timeout_seconds(total_timeout: float) -> float:
+    raw = os.getenv("NEWSTORE_INIT_TIMEOUT_SEC", "8")
+    try:
+        init_timeout = float(raw)
+    except (TypeError, ValueError):
+        init_timeout = 8.0
+    if init_timeout <= 0:
+        init_timeout = 8.0
+    return min(total_timeout, init_timeout)
+
+
+def _build_prediction_from_candidates(candidates: list[dict]) -> NewStorePredictionAPIResponse:
+    similar_stores = []
+    predicted_values: list[float] = []
+    for row in candidates[:5]:
+        avg_sales = _safe_float(row.get("avg_sales"), 0.0)
+        predicted_sales = avg_sales
+        predicted_values.append(predicted_sales)
+        similar_stores.append(
+            SimilarStoreAPI(
+                store_id=str(row.get("store_id", "")),
+                store_name=str(row.get("store_name", "")),
+                latitude=_safe_float(row.get("latitude"), 0.0),
+                longitude=_safe_float(row.get("longitude"), 0.0),
+                avg_sales=avg_sales,
+                predicted_sales=predicted_sales,
+            )
+        )
+
+    top1, top2, top3, top4, top5 = _compute_top_averages(predicted_values)
+    return NewStorePredictionAPIResponse(
+        similar_stores=similar_stores,
+        top1_prediction=top1,
+        top2_avg=top2,
+        top3_avg=top3,
+        top4_avg=top4,
+        top5_avg=top5,
+    )
+
+
+def _build_quick_fallback_prediction(service: "NewStorePredictionService", backend_data: dict) -> NewStorePredictionAPIResponse:
+    """
+    使用metadata候选店铺快速构建兼容响应，避免前端超时。
+    """
+    store_location = backend_data.get("store_location")
+    candidates = service.faiss_service.get_candidate_stores(store_location=store_location, limit=5)
+    if not candidates:
+        return generate_mock_prediction()
+    return _build_prediction_from_candidates(candidates)
+
+
+def _build_quick_fallback_prediction_from_loader(
+    backend_data: dict,
+    load_candidates_degraded_fn: Callable[[str, int], list[dict]] | None,
+) -> NewStorePredictionAPIResponse | None:
+    if not callable(load_candidates_degraded_fn):
+        return None
+    store_location = backend_data.get("store_location")
+    if not store_location:
+        return None
+    candidates = load_candidates_degraded_fn(store_location, 5)
+    if not candidates:
+        return None
+    return _build_prediction_from_candidates(candidates)
+
+
+async def _predict_with_deadline(service, backend_data: dict, deadline_monotonic: float):
+    """
+    兼容不同 service.predict 签名，优先传入 deadline_monotonic。
+    """
+    remaining = deadline_monotonic - time.monotonic()
+    if remaining <= 0:
+        raise TimeoutError("预测阶段超时：无剩余预算")
+    try:
+        return await asyncio.wait_for(
+            service.predict(backend_data, deadline_monotonic=deadline_monotonic),
+            timeout=remaining,
+        )
+    except TypeError as exc:
+        if "deadline_monotonic" not in str(exc):
+            raise
+        remaining = deadline_monotonic - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("预测阶段超时：无剩余预算") from exc
+        try:
+            return await asyncio.wait_for(
+                service.predict(backend_data),
+                timeout=remaining,
+            )
+        except asyncio.TimeoutError as timeout_exc:
+            raise TimeoutError(f"预测超过剩余超时预算 {remaining:.2f}s") from timeout_exc
+    except asyncio.TimeoutError as timeout_exc:
+        raise TimeoutError(f"预测超过剩余超时预算 {remaining:.2f}s") from timeout_exc
 
 
 def generate_mock_prediction() -> NewStorePredictionAPIResponse:
@@ -23,15 +162,31 @@ def generate_mock_prediction() -> NewStorePredictionAPIResponse:
         ("271100", "梅田店", 34.7024, 135.4959),
         ("330200", "渋谷店", 35.6598, 139.7006),
     ]
-    similar_stores = [
-        SimilarStoreAPI(store_id=sid, store_name=name, latitude=lat, longitude=lng)
-        for sid, name, lat, lng in store_data
-    ]
     base_prediction = random.uniform(6000000, 7500000)
+    predicted_values = [base_prediction * (1.0 - 0.03 * idx) for idx in range(len(store_data))]
+    top1, top2, top3, top4, top5 = _compute_top_averages(predicted_values)
+    similar_stores = []
+    for idx, (sid, name, lat, lng) in enumerate(store_data):
+        predicted_sales = predicted_values[idx]
+        avg_sales = predicted_sales * random.uniform(0.95, 1.05)
+        similar_stores.append(
+            SimilarStoreAPI(
+                store_id=sid,
+                store_name=name,
+                latitude=lat,
+                longitude=lng,
+                avg_sales=avg_sales,
+                predicted_sales=predicted_sales,
+            )
+        )
+
     return NewStorePredictionAPIResponse(
         similar_stores=similar_stores,
-        top1_prediction=base_prediction,
-        top2_avg=base_prediction * 0.95,
+        top1_prediction=top1,
+        top2_avg=top2,
+        top3_avg=top3,
+        top4_avg=top4,
+        top5_avg=top5,
     )
 
 
@@ -50,13 +205,24 @@ def _to_prediction_api_response(result) -> NewStorePredictionAPIResponse:
             store_name=store.store_name,
             latitude=float(getattr(store, "latitude", 0.0) or 0.0),
             longitude=float(getattr(store, "longitude", 0.0) or 0.0),
+            avg_sales=_safe_float(getattr(store, "avg_sales", None), 0.0),
+            predicted_sales=_optional_float(getattr(store, "predicted_sales", None)),
         )
         for store in result.similar_stores
     ]
+    top1 = _safe_float(getattr(result, "top1_prediction", 0.0), 0.0)
+    top2 = _safe_float(getattr(result, "top2_avg", top1), top1)
+    top3 = _safe_float(getattr(result, "top3_avg", top2), top2)
+    top4 = _safe_float(getattr(result, "top4_avg", top3), top3)
+    top5 = _safe_float(getattr(result, "top5_avg", top4), top4)
+
     return NewStorePredictionAPIResponse(
         similar_stores=similar_stores,
-        top1_prediction=result.top1_prediction,
-        top2_avg=result.top2_avg,
+        top1_prediction=top1,
+        top2_avg=top2,
+        top3_avg=top3,
+        top4_avg=top4,
+        top5_avg=top5,
     )
 
 
@@ -65,6 +231,8 @@ async def predict_new_store_api(
     *,
     get_service: Callable[[], "NewStorePredictionService"],
     build_backend_payload_fn,
+    load_candidates_degraded_fn: Callable[[str, int], list[dict]] | None = None,
+    get_service_with_timeout_fn=None,
 ) -> NewStorePredictionAPIResponse:
     """
     任务2预测入口（供service wrapper调用）。
@@ -75,10 +243,53 @@ async def predict_new_store_api(
 
     log_info(f"[API] 收到预测请求，storeLocation={request.characteristics.storeLocation}")
     try:
-        service = get_service()
         backend_data = build_backend_payload_fn(request)
         log_info(f"[API] 转换后数据，store_location={backend_data.get('store_location')}")
-        result = await service.predict(backend_data)
+        timeout_sec = _predict_timeout_seconds()
+        deadline_monotonic = time.monotonic() + timeout_sec
+
+        init_timeout_sec = _service_init_timeout_seconds(timeout_sec)
+        try:
+            if callable(get_service_with_timeout_fn):
+                service = await get_service_with_timeout_fn(init_timeout_sec)
+            else:
+                service = await asyncio.wait_for(asyncio.to_thread(get_service), timeout=init_timeout_sec)
+        except (asyncio.TimeoutError, HTTPException) as init_exc:
+            init_status_503 = isinstance(init_exc, HTTPException) and init_exc.status_code == 503
+            if not isinstance(init_exc, asyncio.TimeoutError) and not init_status_503:
+                raise
+            reason = (
+                f"服务初始化超过 {init_timeout_sec:.2f}s"
+                if isinstance(init_exc, asyncio.TimeoutError)
+                else f"服务初始化不可用: {init_exc.detail}"
+            )
+            log_warning(f"[API] {reason}，降级为快速候选预测结果")
+            try:
+                degraded = _build_quick_fallback_prediction_from_loader(
+                    backend_data,
+                    load_candidates_degraded_fn,
+                )
+                if degraded is not None:
+                    return degraded
+            except Exception as fallback_exc:
+                log_warning(f"[API] 初始化降级候选预测失败: {fallback_exc}")
+
+            if _allow_mock_fallback():
+                log_warning("[API] NEWSTORE_ALLOW_MOCK_FALLBACK=true，初始化失败后回退mock")
+                return generate_mock_prediction()
+            if isinstance(init_exc, HTTPException):
+                raise init_exc
+            raise HTTPException(status_code=503, detail=reason) from init_exc
+
+        try:
+            result = await _predict_with_deadline(service, backend_data, deadline_monotonic)
+        except TimeoutError:
+            log_warning(f"[API] 预测超过 {timeout_sec:.2f}s，降级为快速候选预测结果")
+            try:
+                return _build_quick_fallback_prediction(service, backend_data)
+            except Exception as fallback_exc:
+                log_warning(f"[API] 快速候选预测失败，回退mock: {fallback_exc}")
+                return generate_mock_prediction()
         return _to_prediction_api_response(result)
     except HTTPException as exc:
         if exc.status_code == 503 and _allow_mock_fallback():

@@ -30,10 +30,15 @@ class ModelsCompatibilityTests(unittest.TestCase):
                     store_name="蒲田店",
                     latitude=35.556538,
                     longitude=139.651388,
+                    avg_sales=6900000.0,
+                    predicted_sales=7000000.0,
                 )
             ],
             top1_prediction=7000000.0,
             top2_avg=6800000.0,
+            top3_avg=6700000.0,
+            top4_avg=6600000.0,
+            top5_avg=6500000.0,
         )
         self.assertEqual(resp.similar_stores[0].store_id, "330155")
         self.assertGreater(resp.top1_prediction, 0)
@@ -46,4 +51,3 @@ class ModelsCompatibilityTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-

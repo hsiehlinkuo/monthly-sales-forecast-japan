@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
@@ -120,6 +121,41 @@ class Task2FaissServiceTests(unittest.TestCase):
         rows = self.service.get_candidate_stores("商业", limit=10)
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["store_id"], "B")
+
+    def test_get_candidate_stores_backfills_coordinates_from_traffic_csv(self):
+        metadata_path = f"{self.tmpdir.name}/metadata.csv"
+        traffic_path = f"{self.tmpdir.name}/traffic.csv"
+        pd.DataFrame(
+            [
+                {
+                    "store_id": "1001",
+                    "store_name": "店1",
+                    "avg_sales": 100.0,
+                    "satellite_image_path": "a.png",
+                    "store_location": "商店街",
+                    "store_type": "Building",
+                }
+            ]
+        ).to_csv(metadata_path, index=False)
+        pd.DataFrame(
+            [
+                {"store_CD": 1001, "lat": 35.1234, "lon": 139.5678},
+                {"store_CD": 1002, "lat": 36.0000, "lon": 140.0000},
+            ]
+        ).to_csv(traffic_path, index=False)
+
+        service = FAISSVectorService(
+            index_path=f"{self.tmpdir.name}/missing-index.faiss",
+            metadata_path=metadata_path,
+        )
+
+        with patch.dict("os.environ", {"TASK2_COORDINATE_LOOKUP_PATH": traffic_path}, clear=False):
+            rows = service.get_candidate_stores("商业", limit=10)
+
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["store_id"], "1001")
+        self.assertAlmostEqual(rows[0]["latitude"], 35.1234, places=4)
+        self.assertAlmostEqual(rows[0]["longitude"], 139.5678, places=4)
 
 
 if __name__ == "__main__":

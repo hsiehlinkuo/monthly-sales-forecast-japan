@@ -42,7 +42,18 @@ class Task1MonthlyRouterTests(unittest.TestCase):
     def test_get_prediction_delegates(self):
         with patch(
             "api.routers.task1_monthly.get_prediction_or_start_payload",
-            return_value={"status": "generating", "store_id": "330155"},
+            return_value={
+                "storeId": "330155",
+                "storeName": "蒲田店",
+                "status": "generating",
+                "message": "预测任务已创建，正在生成中",
+                "errorMetrics": {"mae": 0.0, "mape": 0.0, "wmape": 0.0},
+                "monthlyData": [],
+                "generatedAt": "2026-03-18T00:00:00",
+                "isPlaceholder": True,
+                "hasReflections": False,
+                "estimatedTime": "10秒",
+            },
         ):
             resp = self.client.get("/api/v1/monthly/prediction/330155")
         self.assertEqual(resp.status_code, 200)

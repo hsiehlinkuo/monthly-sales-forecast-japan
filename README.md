@@ -55,8 +55,16 @@ TASK2_IMAGE_EMBED_FALLBACK_POLICY=zero
 
 ### 3. 启动API服务
 
+开发环境（热重载）：
+
 ```bash
 ./start_api.sh
+```
+
+服务器/生产环境（长期运行，推荐）：
+
+```bash
+./start_api_auto.sh
 ```
 
 访问地址：
@@ -233,6 +241,9 @@ pytest tests/
 ## 部署
 
 详见：[docs/STARTUP_SCRIPTS.md](./docs/STARTUP_SCRIPTS.md)
+Systemd 长期运行部署： [docs/SYSTEMD_DEPLOYMENT.md](./docs/SYSTEMD_DEPLOYMENT.md)
+
+服务器建议使用进程守护（systemd/supervisor/docker），不要仅靠前台 shell 会话。
 
 ## 许可证
 

@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# 店铺销量预测系统 - 自动启动脚本（无需用户交互）
+# 店铺销量预测系统 - 自动启动脚本（生产优先，无交互）
 
 set -e
 
@@ -23,10 +23,10 @@ set -a
 source .env
 set +a
 
-# 检查必需的环境变量
+# 检查关键环境变量
 echo ""
 echo "1. 检查环境变量..."
-required_vars=("MAPBOX_TOKEN" "OPENAI_API_KEY" "LLM_API_KEY")
+required_vars=("MAPBOX_TOKEN" "OPENAI_API_KEY")
 missing_vars=()
 
 for var in "${required_vars[@]}"; do
@@ -41,7 +41,12 @@ if [ ${#missing_vars[@]} -gt 0 ]; then
     echo "请在.env文件中配置这些变量"
     exit 1
 fi
-echo "✓ 所有必需的环境变量已设置"
+echo "✓ 关键环境变量已设置"
+
+# LLM_API_KEY 可选（任务1会回退使用 OPENAI_API_KEY）
+if [ -z "${LLM_API_KEY}" ]; then
+    echo "⚠ LLM_API_KEY 未设置，将回退使用 OPENAI_API_KEY（推荐在生产显式配置）"
+fi
 
 # 检查Python版本
 echo ""
@@ -146,5 +151,11 @@ echo "按 Ctrl+C 停止服务"
 echo "=========================================="
 echo ""
 
-# 启动uvicorn
-python -m uvicorn api.main:app --host ${API_HOST:-0.0.0.0} --port ${API_PORT:-8000} --reload
+# 启动uvicorn（生产默认：关闭 --reload，支持长连接超时配置）
+python -m uvicorn api.main:app \
+    --host ${API_HOST:-0.0.0.0} \
+    --port ${API_PORT:-8000} \
+    --workers ${UVICORN_WORKERS:-1} \
+    --timeout-keep-alive ${UVICORN_TIMEOUT_KEEP_ALIVE:-900} \
+    --timeout-graceful-shutdown ${UVICORN_TIMEOUT_GRACEFUL_SHUTDOWN:-30} \
+    --log-level ${UVICORN_LOG_LEVEL:-info}

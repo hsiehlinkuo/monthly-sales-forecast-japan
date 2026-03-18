@@ -1,6 +1,7 @@
 import base64
 import os
-from concurrent.futures import ThreadPoolExecutor, as_completed
+import time
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError, as_completed
 from typing import Dict, List, Optional
 
 from openai import OpenAI
@@ -32,6 +33,7 @@ class LLMPredictionService:
         self.parallelism = self._get_int_env("TASK2_LLM_PARALLELISM", 3)
         self.max_tokens = self._get_int_env("TASK2_LLM_MAX_TOKENS", 2000)
         self.temperature = self._get_float_env("TASK2_LLM_TEMPERATURE", 0.2)
+        self.request_timeout_sec = self._get_float_env("TASK2_LLM_REQUEST_TIMEOUT_SEC", 90.0)
 
     @staticmethod
     def _get_int_env(env_name: str, default: int) -> int:
@@ -48,6 +50,21 @@ class LLMPredictionService:
             return float(raw)
         except (TypeError, ValueError):
             return default
+
+    @staticmethod
+    def _remaining_seconds(deadline_monotonic: Optional[float]) -> Optional[float]:
+        if deadline_monotonic is None:
+            return None
+        return deadline_monotonic - time.monotonic()
+
+    def _resolve_request_timeout(self, deadline_monotonic: Optional[float]) -> float:
+        timeout_sec = max(1.0, self.request_timeout_sec)
+        remaining = self._remaining_seconds(deadline_monotonic)
+        if remaining is None:
+            return timeout_sec
+        if remaining <= 0:
+            raise TimeoutError("LLM阶段超时：无剩余预算")
+        return max(1.0, min(timeout_sec, remaining))
 
     def _encode_image(self, image_path: str) -> str:
         """将图片编码为base64"""
@@ -88,6 +105,15 @@ class LLMPredictionService:
     def _build_error_prediction(reference_store: SimilarStore, exc: Exception) -> dict:
         return build_error_prediction_component(reference_store, exc)
 
+    @staticmethod
+    def _build_timeout_prediction(reference_store: SimilarStore, message: str) -> dict:
+        return {
+            "reference_store": reference_store.store_name,
+            "reference_sales": reference_store.avg_sales,
+            "similarity_score": reference_store.similarity_score,
+            "prediction_text": f"TIMEOUT: {message}",
+        }
+
     def _build_predict_sales_response(
         self,
         predictions: List[Optional[dict]],
@@ -104,15 +130,25 @@ class LLMPredictionService:
         new_store_image_b64: Optional[str],
         new_store_attrs: dict,
         similar_stores: List[SimilarStore],
+        deadline_monotonic: Optional[float] = None,
     ) -> None:
         total = len(similar_stores)
         for idx, reference_store in enumerate(similar_stores, 1):
             log_info(f"  [{idx}/{total}] 预测参考店铺: {reference_store.store_name}...")
             try:
+                remaining = self._remaining_seconds(deadline_monotonic)
+                if remaining is not None and remaining <= 0:
+                    raise TimeoutError("整体LLM预算已耗尽")
                 predictions[idx - 1] = self._predict_single_store(
-                    new_store_image_b64, new_store_attrs, reference_store
+                    new_store_image_b64,
+                    new_store_attrs,
+                    reference_store,
+                    deadline_monotonic=deadline_monotonic,
                 )
                 log_success(f"  ✓ 完成预测: {reference_store.store_name}")
+            except TimeoutError as exc:
+                log_warning(f"  ⚠ 预测超时 {reference_store.store_name}: {exc}")
+                predictions[idx - 1] = self._build_timeout_prediction(reference_store, str(exc))
             except Exception as exc:
                 log_error(f"  ✗ 预测失败 {reference_store.store_name}: {exc}")
                 predictions[idx - 1] = self._build_error_prediction(reference_store, exc)
@@ -124,32 +160,66 @@ class LLMPredictionService:
         new_store_attrs: dict,
         similar_stores: List[SimilarStore],
         max_workers: int,
+        deadline_monotonic: Optional[float] = None,
     ) -> None:
-        with ThreadPoolExecutor(max_workers=max_workers) as executor:
-            future_to_idx = {}
+        executor = ThreadPoolExecutor(max_workers=max_workers)
+        future_to_idx = {}
+        try:
             for idx, reference_store in enumerate(similar_stores):
                 future = executor.submit(
                     self._predict_single_store,
                     new_store_image_b64,
                     new_store_attrs,
                     reference_store,
+                    deadline_monotonic,
                 )
                 future_to_idx[future] = (idx, reference_store)
 
-            for future in as_completed(future_to_idx):
+            overall_timeout = self._remaining_seconds(deadline_monotonic)
+            if overall_timeout is not None and overall_timeout <= 0:
+                raise FuturesTimeoutError()
+            as_completed_iter = (
+                as_completed(future_to_idx, timeout=overall_timeout)
+                if overall_timeout is not None
+                else as_completed(future_to_idx)
+            )
+            for future in as_completed_iter:
                 idx, reference_store = future_to_idx[future]
                 try:
                     predictions[idx] = future.result()
                     log_success(f"  ✓ 完成预测: {reference_store.store_name}")
+                except TimeoutError as exc:
+                    log_warning(f"  ⚠ 预测超时 {reference_store.store_name}: {exc}")
+                    predictions[idx] = self._build_timeout_prediction(reference_store, str(exc))
                 except Exception as exc:
                     log_error(f"  ✗ 预测失败 {reference_store.store_name}: {exc}")
                     predictions[idx] = self._build_error_prediction(reference_store, exc)
+        except FuturesTimeoutError:
+            log_warning("  ⚠ LLM并发预测超过截止时间，返回已完成结果并跳过剩余任务")
+        finally:
+            for future, (idx, reference_store) in future_to_idx.items():
+                if predictions[idx] is not None:
+                    continue
+                if future.done():
+                    try:
+                        predictions[idx] = future.result()
+                        continue
+                    except Exception as exc:
+                        predictions[idx] = self._build_error_prediction(reference_store, exc)
+                        continue
+                future.cancel()
+                predictions[idx] = self._build_timeout_prediction(
+                    reference_store,
+                    "并发预测超时，已跳过",
+                )
+            executor.shutdown(wait=False, cancel_futures=True)
 
     def predict_sales(
         self,
         new_store_image: str,
         new_store_attrs: dict,
-        similar_stores: List[SimilarStore]
+        similar_stores: List[SimilarStore],
+        deadline_monotonic: Optional[float] = None,
     ) -> dict:
         """
         使用LLM预测新店铺销量 - 对每个Top5相似店铺分别预测（优化版：并发调用）
@@ -182,6 +252,7 @@ class LLMPredictionService:
                 new_store_image_b64=new_store_image_b64,
                 new_store_attrs=new_store_attrs,
                 similar_stores=similar_stores,
+                deadline_monotonic=deadline_monotonic,
             )
         else:
             self._predict_parallel(
@@ -190,6 +261,7 @@ class LLMPredictionService:
                 new_store_attrs=new_store_attrs,
                 similar_stores=similar_stores,
                 max_workers=max_workers,
+                deadline_monotonic=deadline_monotonic,
             )
 
         log_success("✓ 所有LLM预测完成")
@@ -199,7 +271,8 @@ class LLMPredictionService:
         self,
         new_store_image_b64: Optional[str],
         new_store_attrs: dict,
-        reference_store: SimilarStore
+        reference_store: SimilarStore,
+        deadline_monotonic: Optional[float] = None,
     ) -> dict:
         """
         对单个参考店铺进行预测（内部方法，用于并发调用）
@@ -230,6 +303,7 @@ class LLMPredictionService:
         )
 
         # 调用OpenAI API
+        request_timeout_sec = self._resolve_request_timeout(deadline_monotonic)
         response = self.client.chat.completions.create(
             model=self.model,
             messages=[
@@ -240,6 +314,7 @@ class LLMPredictionService:
             ],
             temperature=self.temperature,
             max_tokens=self.max_tokens,
+            timeout=request_timeout_sec,
         )
 
         # 解析响应

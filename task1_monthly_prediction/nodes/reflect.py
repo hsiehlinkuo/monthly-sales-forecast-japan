@@ -31,6 +31,7 @@ try:
     from state import GraphState
     from utils.prompt_builder import PromptBuilder
     from utils.llm_client import LLMClient
+    from utils.run_governance import emit_active_event
     from config import REFLECTIONS_DIR
     from nodes.reflect_components import (
         build_reflect_state_update,
@@ -44,6 +45,7 @@ except ModuleNotFoundError:
     from task1_monthly_prediction.state import GraphState
     from task1_monthly_prediction.utils.prompt_builder import PromptBuilder
     from task1_monthly_prediction.utils.llm_client import LLMClient
+    from task1_monthly_prediction.utils.run_governance import emit_active_event
     from task1_monthly_prediction.config import REFLECTIONS_DIR
     from task1_monthly_prediction.nodes.reflect_components import (
         build_reflect_state_update,
@@ -113,6 +115,19 @@ def reflect_on_prediction(state: GraphState) -> dict:
                 previous_prediction=prediction_ctx.get("raw_response", {}),
                 actual_level=actual_level,
             )
+
+        emit_active_event(
+            "task1_reflect_payload_prepared",
+            month=month,
+            next_month=next_month,
+            prompt_type=prompt_type,
+            predicted_level=predicted_level,
+            actual_level=actual_level,
+            error=error,
+            is_correct=is_correct,
+            has_raw_response=bool(prediction_ctx.get("raw_response")),
+            reasoning_len=len(prediction_ctx.get("reasoning", [])),
+        )
         
         # 调用LLM生成反思
         result = client.predict(messages, builder.SYSTEM_PROMPT)
@@ -130,6 +145,12 @@ def reflect_on_prediction(state: GraphState) -> dict:
         
         # 保存到文件
         _save_reflection(state["shop_id"], month, reflection, is_correct)
+        emit_active_event(
+            "task1_reflect_saved",
+            month=month,
+            next_month=next_month,
+            is_correct=is_correct,
+        )
         
         train_result = build_train_result(
             month=month,

@@ -1,5 +1,5 @@
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Query
-from typing import List, Union
+from typing import List
 
 from api.schemas import (
     BatchPredictionRequest,
@@ -58,7 +58,7 @@ async def get_store(store_id: str):
 
 @router.get(
     "/prediction/{store_id}",
-    response_model=Union[Task1PredictionReportFrontend, Task1PredictionLifecycleResponse],
+    response_model=Task1PredictionReportFrontend,
 )
 async def get_prediction(store_id: str, background_tasks: BackgroundTasks):
     """
