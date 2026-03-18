@@ -2,7 +2,7 @@
 
 ## 可用的启动脚本
 
-系统提供了3个启动脚本，适用于不同场景：
+系统提供了4个启动脚本，适用于不同场景：
 
 ### 1. start_api.sh（推荐 - 交互式）
 
@@ -93,6 +93,24 @@
 
 ---
 
+### 4. start_api_frontend_compatible.sh（前端联调模式）
+
+**特点**：
+- ✓ 面向前端联调的兼容启动流程
+- ✓ 启动前做基础依赖检查
+- ✓ 保留前端开发期常用配置与提示
+
+**使用场景**：
+- 前后端联调
+- 需要快速验证前端请求链路
+
+**启动方式**：
+```bash
+./start_api_frontend_compatible.sh
+```
+
+---
+
 ## 依赖安装行为对比
 
 | 脚本 | 首次运行 | 后续运行（缺少依赖） | 用户交互 |
@@ -100,6 +118,7 @@
 | start_api.sh | 自动安装 | 询问用户 | 需要 |
 | start_api_auto.sh | 自动安装 | 自动安装 | 不需要 |
 | start_api_extended_timeout.sh | 不检查 | 不检查 | 不需要 |
+| start_api_frontend_compatible.sh | 自动安装基础依赖 | 自动补齐基础依赖 | 不需要 |
 
 ## 检查的依赖
 
@@ -178,12 +197,13 @@ pip install fastapi uvicorn python-dotenv pandas
 
 ## 常见问题
 
-### Q: 为什么有3个启动脚本？
+### Q: 为什么有4个启动脚本？
 
 A: 不同场景有不同需求：
 - 开发时需要控制（start_api.sh）
 - 部署时需要自动化（start_api_auto.sh）
 - 长任务需要特殊配置（start_api_extended_timeout.sh）
+- 联调时需要前端兼容模式（start_api_frontend_compatible.sh）
 
 ### Q: 哪个脚本最适合我？
 
@@ -191,6 +211,7 @@ A:
 - **本地开发**: `start_api.sh`
 - **服务器部署**: `start_api_auto.sh`
 - **长时间预测**: `start_api_extended_timeout.sh`
+- **前后端联调**: `start_api_frontend_compatible.sh`
 
 ### Q: 自动安装会不会很慢？
 
@@ -220,8 +241,7 @@ nohup ./start_api_auto.sh > api.log 2>&1 &
 screen -S api
 ./start_api_auto.sh
 
-# 方法3：使用systemd（推荐生产环境）
-# 见 docs/SYSTEMD_SERVICE.md
+# 方法3：使用进程管理器（systemd/supervisor/pm2等）
 ```
 
 ### Q: 如何停止服务？
@@ -264,6 +284,7 @@ kill <PID>
 | Docker容器 | start_api_auto.sh |
 | CI/CD | start_api_auto.sh |
 | 长时间预测 | start_api_extended_timeout.sh |
+| 前后端联调 | start_api_frontend_compatible.sh |
 | 快速测试 | start_api.sh |
 
 **默认推荐**: 如果不确定，使用 `start_api_auto.sh`，它会自动处理所有依赖问题。

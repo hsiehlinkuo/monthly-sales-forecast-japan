@@ -27,7 +27,7 @@ uvicorn api.main:app --host 0.0.0.0 --port 8000
 
 ## 环境变量说明
 
-### 必需的环境变量
+### 必需的环境变量（当前代码路径）
 
 #### MAPBOX_TOKEN
 - **用途**: 任务2 - 下载新店铺位置的卫星图
@@ -38,34 +38,26 @@ uvicorn api.main:app --host 0.0.0.0 --port 8000
 - **示例**: `sk.eyJ1IjoieW91cl91c2VybmFtZSIsImEiOiJjbG1peGQ5bjMwMzZoMnFvcG5wOXdwd3BxIn0.example_token_string`
 
 #### OPENAI_API_KEY
-- **用途**: 任务2 - LLM生成新店铺销量预测
+- **用途**: 任务2 - LLM生成新店铺销量预测（任务1也可复用）
 - **获取方式**: 
   1. 访问 https://platform.openai.com/
   2. 注册账号
   3. 在API Keys页面创建密钥
 - **示例**: `sk-cTz4e398fa2937113d2914a82e465aefec7bf99bdf8qn6ZB`
 
-#### LLM_API_KEY
-- **用途**: 任务1 - LLM生成月度销量预测和反思
-- **获取方式**: 根据你使用的LLM服务商获取
-- **示例**: `sk-cTz4e398fa2937113d2914a82e465aefec7bf99bdf8qn6ZB`
+#### OPENAI_BASE_URL
+- **用途**: OpenAI 兼容接口基础地址（任务1/任务2都会读取）
+- **示例**: `https://api.openai.com/v1` 或代理地址
+
+#### OPENAI_MODEL
+- **用途**: 模型名称（任务1/任务2都会读取）
+- **示例**: `gpt-5.4`
 
 ### 可选的环境变量
 
-#### OPENAI_BASE_URL
-- **用途**: OpenAI API的基础URL（支持代理或第三方兼容服务）
-- **默认值**: `https://api.gptsapi.net/v1`
-- **示例**: `https://api.openai.com/v1`
-
-#### LLM_BASE_URL
-- **用途**: LLM API的基础URL
-- **默认值**: `https://api.deepseek.com`
-- **示例**: `https://api.gptsapi.net/v1`
-
-#### LLM_MODEL
-- **用途**: 使用的LLM模型名称
-- **默认值**: `deepseek-chat`
-- **示例**: `gpt-4`, `deepseek-chat`
+#### LLM_API_KEY / LLM_BASE_URL / LLM_MODEL
+- **用途**: 任务1专用覆盖配置；未设置时会回退使用 `OPENAI_*`
+- **说明**: 若 `OPENAI_*` 已完整配置，可不单独设置 `LLM_*`
 
 #### FAISS_INDEX_PATH
 - **用途**: FAISS向量索引文件路径
@@ -83,13 +75,33 @@ uvicorn api.main:app --host 0.0.0.0 --port 8000
 - **用途**: API服务器监听端口
 - **默认值**: `8000`
 
+#### NEWSTORE_FORCE_MOCK_PREDICT
+- **用途**: 任务2 `/predict` 应急降级（强制返回 mock）
+- **默认值**: `false`
+
+#### TASK2_CLIP_ISOLATE_PROCESS
+- **用途**: 任务2 CLIP 进程隔离，避免底层推理崩溃影响主进程
+- **默认值**: `true`
+
+#### TASK2_CLIP_MAX_IMAGE_SIDE
+- **用途**: 任务2 图像 embedding 前的长边压缩上限
+- **默认值**: `1024`
+
+#### TASK2_CLIP_EMBED_TIMEOUT_SEC
+- **用途**: 单次 embedding 超时（秒）
+- **默认值**: `45`
+
+#### TASK2_IMAGE_EMBED_FALLBACK_POLICY
+- **用途**: 图像 embedding 失败时策略（`zero` 或 `raise`）
+- **默认值**: `zero`
+
 ## 环境变量加载机制
 
 系统在以下位置自动加载`.env`文件：
 
 1. **api/main.py** - API入口点，最先加载
 2. **api/config.py** - 配置管理模块
-3. **启动脚本** - start_api.sh 和 start_api_extended_timeout.sh
+3. **启动脚本** - `start_api.sh` / `start_api_auto.sh` / `start_api_extended_timeout.sh` / `start_api_frontend_compatible.sh`
 
 无论使用哪种方式启动服务，环境变量都会被正确加载。
 
@@ -157,14 +169,15 @@ OPENAI_API_KEY=你的代理服务密钥
 # Mapbox API Token (用于下载卫星图)
 MAPBOX_TOKEN=sk.your_mapbox_token_here
 
-# OpenAI API配置 (用于LLM预测)
+# OpenAI API配置（任务1/任务2共用）
 OPENAI_API_KEY=sk-your_openai_key_here
 OPENAI_BASE_URL=https://api.gptsapi.net/v1
+OPENAI_MODEL=gpt-5.4
 
 # 任务1：LLM API配置
 LLM_API_KEY=sk-your_llm_key_here
 LLM_BASE_URL=https://api.gptsapi.net/v1
-LLM_MODEL=deepseek-chat
+LLM_MODEL=gpt-5.4
 
 # FAISS索引路径
 FAISS_INDEX_PATH=vector_db/faiss_index.faiss
@@ -173,4 +186,11 @@ METADATA_PATH=vector_db/store_metadata.csv
 # 服务器配置
 API_HOST=0.0.0.0
 API_PORT=8000
+
+# 任务2稳定性开关（可选）
+NEWSTORE_FORCE_MOCK_PREDICT=false
+TASK2_CLIP_ISOLATE_PROCESS=true
+TASK2_CLIP_MAX_IMAGE_SIDE=1024
+TASK2_CLIP_EMBED_TIMEOUT_SEC=45
+TASK2_IMAGE_EMBED_FALLBACK_POLICY=zero
 ```
