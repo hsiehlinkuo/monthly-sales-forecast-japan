@@ -27,14 +27,32 @@
 }
 """
 import json
-import sys
-from pathlib import Path
-sys.path.append(str(Path(__file__).parent.parent))
-
-from state import GraphState
-from utils.prompt_builder import PromptBuilder
-from utils.llm_client import LLMClient
-from config import REFLECTIONS_DIR
+try:
+    from state import GraphState
+    from utils.prompt_builder import PromptBuilder
+    from utils.llm_client import LLMClient
+    from config import REFLECTIONS_DIR
+    from nodes.reflect_components import (
+        build_reflect_state_update,
+        build_reflection_record as build_reflection_record_component,
+        build_train_result,
+        calculate_error_and_correctness,
+        extract_prediction_context,
+        normalize_predicted_level,
+    )
+except ModuleNotFoundError:
+    from task1_monthly_prediction.state import GraphState
+    from task1_monthly_prediction.utils.prompt_builder import PromptBuilder
+    from task1_monthly_prediction.utils.llm_client import LLMClient
+    from task1_monthly_prediction.config import REFLECTIONS_DIR
+    from task1_monthly_prediction.nodes.reflect_components import (
+        build_reflect_state_update,
+        build_reflection_record as build_reflection_record_component,
+        build_train_result,
+        calculate_error_and_correctness,
+        extract_prediction_context,
+        normalize_predicted_level,
+    )
 
 
 def reflect_on_prediction(state: GraphState) -> dict:
@@ -50,10 +68,11 @@ def reflect_on_prediction(state: GraphState) -> dict:
     if not prediction or not month_data:
         return {}
     
+    prediction_ctx = extract_prediction_context(prediction)
     month = month_data["month"]
-    next_month = prediction.get("month")
+    next_month = prediction_ctx.get("next_month")
     actual_level = month_data.get("actual_level")
-    predicted_level = prediction.get("predicted_level")
+    predicted_level = prediction_ctx.get("predicted_level")
     
     print(f"\n[reflect] 反思预测结果: {month} -> {next_month}")
     print(f"[reflect] 预测: {predicted_level}, 真实: {actual_level}")
@@ -65,12 +84,10 @@ def reflect_on_prediction(state: GraphState) -> dict:
     # 检查预测值是否有效
     if predicted_level is None:
         print(f"[reflect] 预测值为None（LLM解析失败），标记为错误")
-        # 设置一个明显错误的预测值，触发反思
-        predicted_level = 0
+        predicted_level = normalize_predicted_level(predicted_level)
     
     # 计算误差
-    error = predicted_level - actual_level
-    is_correct = (error == 0 and predicted_level != 0)
+    error, is_correct = calculate_error_and_correctness(predicted_level, actual_level)
     
     print(f"[reflect] 误差: {error}, 正确: {is_correct}")
     
@@ -85,7 +102,7 @@ def reflect_on_prediction(state: GraphState) -> dict:
             messages = builder.build_reflection_true_messages(
                 sales_data=month_data["sales_json"],
                 trend=month_data["trend"],
-                prediction=prediction["raw_response"],
+                prediction=prediction_ctx.get("raw_response", {}),
                 actual_level=actual_level,
             )
         else:
@@ -93,7 +110,7 @@ def reflect_on_prediction(state: GraphState) -> dict:
             messages = builder.build_reflection_messages(
                 sales_data=month_data["sales_json"],
                 trend=month_data["trend"],
-                previous_prediction=prediction["raw_response"],
+                previous_prediction=prediction_ctx.get("raw_response", {}),
                 actual_level=actual_level,
             )
         
@@ -108,34 +125,30 @@ def reflect_on_prediction(state: GraphState) -> dict:
             error=error,
             is_correct=is_correct,
             llm_result=result,
-            original_reasoning=prediction.get("reasoning", [])
+            original_reasoning=prediction_ctx.get("reasoning", [])
         )
         
         # 保存到文件
         _save_reflection(state["shop_id"], month, reflection, is_correct)
         
-        # 更新状态 - 用输入月份作为key，方便后续按同月份查找
-        updated_reflections = state.get("reflections", {}).copy()
-        updated_reflections[month] = reflection
-        
-        # 更新训练结果
-        train_result = {
-            "month": month,
-            "next_month": next_month,
-            "predicted_level": predicted_level,
-            "actual_level": actual_level,
-            "error": error,
-            "is_correct": is_correct,
-        }
-        updated_train_results = state.get("train_results", []).copy()
-        updated_train_results.append(train_result)
+        train_result = build_train_result(
+            month=month,
+            next_month=next_month,
+            predicted_level=predicted_level,
+            actual_level=actual_level,
+            error=error,
+            is_correct=is_correct,
+        )
         
         print(f"[reflect] 反思记录已保存")
         
-        return {
-            "reflections": updated_reflections,
-            "train_results": updated_train_results,
-        }
+        return build_reflect_state_update(
+            current_reflections=state.get("reflections", {}),
+            month=month,
+            reflection=reflection,
+            current_train_results=state.get("train_results", []),
+            train_result=train_result,
+        )
         
     except Exception as e:
         print(f"[reflect] 错误: {e}")
@@ -158,60 +171,15 @@ def _build_reflection_record(
     
     严格按照 reflection_sample.json 的格式
     """
-    if is_correct:
-        # 预测正确的情况
-        return {
-            "next month": str(next_month),
-            "actual sales level in the next month": actual_level,
-            "previous prediction": {
-                "next month": str(next_month),
-                "sales level in the next month": predicted_level
-            },
-            "relative error": 0,
-            "why wrong": "accurate estimate",
-            "revision process": "accurate estimate",
-            "revised reasoning": {
-                "reasoning of the sales in the next month": original_reasoning,
-                "next month": str(next_month),
-                "sales level in the next month": actual_level
-            }
-        }
-    else:
-        # 预测错误的情况 - 从LLM结果中提取
-        # 处理revision process可能是字符串或列表的情况
-        revision_process = llm_result.get("revision process", "")
-        if isinstance(revision_process, list):
-            revision_process = " ".join(revision_process)
-        
-        # 获取revised reasoning
-        revised_reasoning = llm_result.get("revised reasoning", {})
-        if not isinstance(revised_reasoning, dict):
-            revised_reasoning = {}
-        
-        # 确保revised reasoning有正确的结构
-        reasoning_list = revised_reasoning.get(
-            "reasoning of the sales in the next month",
-            revised_reasoning.get("reasoning", [])
-        )
-        if not isinstance(reasoning_list, list):
-            reasoning_list = [str(reasoning_list)] if reasoning_list else []
-        
-        return {
-            "next month": str(next_month),
-            "actual sales level in the next month": actual_level,
-            "previous prediction": {
-                "next month": str(next_month),
-                "sales level in the next month": predicted_level
-            },
-            "relative error": error,
-            "why wrong": llm_result.get("why wrong", "unknown"),
-            "revision process": revision_process,
-            "revised reasoning": {
-                "reasoning of the sales in the next month": reasoning_list,
-                "next month": str(next_month),
-                "sales level in the next month": actual_level
-            }
-        }
+    return build_reflection_record_component(
+        next_month=next_month,
+        actual_level=actual_level,
+        predicted_level=predicted_level,
+        error=error,
+        is_correct=is_correct,
+        llm_result=llm_result,
+        original_reasoning=original_reasoning,
+    )
 
 
 def _save_reflection(shop_id: str, month: str, reflection: dict, is_correct: bool):

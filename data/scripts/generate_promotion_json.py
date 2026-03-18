@@ -9,8 +9,10 @@
 """
 import json
 import argparse
+import re
 from pathlib import Path
 import pandas as pd
+from parquet_utils import write_payload_parquet
 
 # 路径配置
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -42,7 +44,16 @@ def month_floor(ts: pd.Timestamp) -> pd.Timestamp:
 
 def filter_shop(df: pd.DataFrame, shop_name: str) -> pd.DataFrame:
     s = df["Shop"].astype(str)
-    mask = (s.str.lower() == "all") | (s.str.contains(shop_name, na=False))
+    shop_name_escaped = re.escape(shop_name)
+    exact = s.str.fullmatch(shop_name_escaped, case=False, na=False)
+    # 兼容“多个店名拼接在同一字段”的场景，要求命中边界，避免子串误匹配
+    delimited = s.str.contains(
+        rf"(^|[;,/、，\s]){shop_name_escaped}($|[;,/、，\s])",
+        case=False,
+        regex=True,
+        na=False,
+    )
+    mask = (s.str.lower() == "all") | exact | delimited
     return df.loc[mask].copy()
 
 
@@ -50,6 +61,7 @@ def process_shop(shop_name: str, shop_id: str):
     """处理单个店铺"""
     output_dir = OUTPUT_ROOT / f"shop_{shop_id}" / "promotion"
     output_dir.mkdir(parents=True, exist_ok=True)
+    parquet_path = output_dir / f"{shop_id}_promotion.parquet"
     
     # 读取促销数据
     if not PROMOTION_CSV.exists():
@@ -72,6 +84,7 @@ def process_shop(shop_name: str, shop_id: str):
     last_month = month_floor(fdf["createdAt"].max())
     
     count = 0
+    parquet_rows = []
     cur = first_month
     while cur < last_month:
         cur_end = cur + pd.offsets.MonthBegin(1)
@@ -98,9 +111,14 @@ def process_shop(shop_name: str, shop_id: str):
         fname = f"{shop_id}_{cur.strftime('%Y%m')}_promotion.json"
         with open(output_dir / fname, "w", encoding="utf-8") as f:
             json.dump(payload, f, ensure_ascii=False, indent=2)
+        parquet_rows.append({"month": cur.strftime("%Y%m"), "payload": payload})
         
         count += 1
         cur = cur + pd.offsets.MonthBegin(1)
+
+    parquet_ok = write_payload_parquet(parquet_rows, parquet_path, kind="promotion")
+    if parquet_ok:
+        print(f"店铺 {shop_name} ({shop_id}): 已写入Parquet {parquet_path.name}")
     
     print(f"店铺 {shop_name} ({shop_id}): 生成 {count} 个促销JSON文件")
 

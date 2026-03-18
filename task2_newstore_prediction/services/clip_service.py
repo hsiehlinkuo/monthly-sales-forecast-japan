@@ -1,8 +1,11 @@
-import torch
-from transformers import CLIPProcessor, CLIPModel
-from PIL import Image
+from typing import List
+
 import numpy as np
-from pathlib import Path
+import torch
+from PIL import Image
+from transformers import CLIPModel, CLIPProcessor
+
+from api.logger import log_info, log_success
 
 
 class CLIPEmbeddingService:
@@ -34,13 +37,24 @@ class CLIPEmbeddingService:
 
         self.model.eval()
 
+    @staticmethod
+    def _to_feature_tensor(output):
+        """
+        兼容不同transformers版本返回：
+        - 新版本: 直接返回Tensor
+        - 旧行为/兼容对象: 含pooler_output属性
+        """
+        if hasattr(output, "pooler_output"):
+            return output.pooler_output
+        return output
+
     def _load_standard_clip(self):
         """加载标准CLIP模型作为备选"""
-        print("正在加载标准CLIP模型...")
+        log_info("正在加载标准CLIP模型...")
         self.model = CLIPModel.from_pretrained("openai/clip-vit-base-patch32").to(self.device)
         self.processor = CLIPProcessor.from_pretrained("openai/clip-vit-base-patch32")
         self.use_satclip = False
-        print("标准CLIP模型加载成功")
+        log_success("标准CLIP模型加载成功")
 
     def get_image_embedding(self, image_path: str) -> np.ndarray:
         """
@@ -53,30 +67,30 @@ class CLIPEmbeddingService:
             512维的embedding向量
         """
         # 加载并预处理图像
-        print(f"    → 加载图像: {image_path}")
+        log_info(f"    → 加载图像: {image_path}")
         image = Image.open(image_path).convert("RGB")
-        print(f"    → 图像尺寸: {image.size}")
+        log_info(f"    → 图像尺寸: {image.size}")
 
         # 使用processor处理图像
-        print(f"    → 预处理图像（resize, normalize）...")
+        log_info(f"    → 预处理图像（resize, normalize）...")
         inputs = self.processor(images=image, return_tensors="pt").to(self.device)
 
         # 生成embedding
-        print(f"    → 通过CLIP模型生成embedding...")
+        log_info(f"    → 通过CLIP模型生成embedding...")
         with torch.no_grad():
             output = self.model.get_image_features(**inputs)
-            # 从输出对象中获取pooler_output（已经是512维的特征向量）
-            image_features = output.pooler_output
-            # 归一化
+            image_features = self._to_feature_tensor(output)
+            if image_features.ndim == 1:
+                image_features = image_features.unsqueeze(0)
             image_features = torch.nn.functional.normalize(image_features, dim=-1)
 
         # 转换为numpy数组
-        embedding = image_features.cpu().numpy().flatten()
-        print(f"    → 生成完成，向量维度: {len(embedding)}")
+        embedding = image_features.cpu().numpy().reshape(-1)
+        log_info(f"    → 生成完成，向量维度: {len(embedding)}")
 
         return embedding
 
-    def batch_get_embeddings(self, image_paths: list[str], batch_size: int = 8) -> np.ndarray:
+    def batch_get_embeddings(self, image_paths: List[str], batch_size: int = 8) -> np.ndarray:
         """
         批量获取图像embedding
 
@@ -87,6 +101,9 @@ class CLIPEmbeddingService:
         Returns:
             shape为(n, 512)的embedding矩阵
         """
+        if not image_paths:
+            return np.empty((0, 512), dtype=np.float32)
+
         embeddings = []
 
         # 分批处理
@@ -94,16 +111,17 @@ class CLIPEmbeddingService:
             batch_paths = image_paths[i:i + batch_size]
 
             # 加载批量图像
-            images = [Image.open(path).convert("RGB") for path in batch_paths]
+            images = []
+            for path in batch_paths:
+                with Image.open(path) as img:
+                    images.append(img.convert("RGB"))
 
             # 批量处理
             inputs = self.processor(images=images, return_tensors="pt", padding=True).to(self.device)
 
             with torch.no_grad():
                 output = self.model.get_image_features(**inputs)
-                # 从输出对象中获取pooler_output（已经是512维的特征向量）
-                batch_features = output.pooler_output
-                # 归一化
+                batch_features = self._to_feature_tensor(output)
                 batch_features = torch.nn.functional.normalize(batch_features, dim=-1)
 
             # 转换为numpy

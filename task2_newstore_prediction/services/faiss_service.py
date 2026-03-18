@@ -1,9 +1,19 @@
 import faiss
+from pathlib import Path
 import numpy as np
 import pandas as pd
-from pathlib import Path
-from typing import List, Tuple
+from typing import List, Optional, Dict, Any
 from ..models.store import SimilarStore
+from .faiss_components import (
+    build_similar_store,
+    candidate_rows_for_location,
+    candidate_store_ids_for_location,
+    normalize_store_location,
+    normalize_store_type,
+    safe_float,
+    structured_score,
+)
+from api.logger import log_info
 
 
 class FAISSVectorService:
@@ -31,12 +41,23 @@ class FAISSVectorService:
         self.index = faiss.read_index(str(self.index_path))
         self.metadata = pd.read_csv(self.metadata_path)
 
+    def _ensure_metadata_loaded(self):
+        """确保metadata已加载（候选店铺查询不依赖FAISS index本身）。"""
+        if self.metadata is None:
+            if not self.metadata_path.exists():
+                raise ValueError(f"metadata文件不存在: {self.metadata_path}")
+            self.metadata = pd.read_csv(self.metadata_path)
+
+    def _normalize_store_location(self, location: str) -> str:
+        # 兼容保留：内部委托至组件函数
+        return normalize_store_location(location)
+
     def build_index(self, vectors: np.ndarray, metadata: pd.DataFrame):
         """
         构建FAISS索引
 
         Args:
-            vectors: shape为(n, 527)的向量矩阵
+            vectors: shape为(n, 531)的向量矩阵
             metadata: 店铺元数据DataFrame
         """
         dimension = vectors.shape[1]
@@ -61,7 +82,97 @@ class FAISSVectorService:
         self.metadata = metadata
         metadata.to_csv(self.metadata_path, index=False)
 
-    def search_similar_stores(self, query_vector: np.ndarray, store_location: str = None, k: int = 5) -> List[SimilarStore]:
+    def _normalize_store_type(self, value: str) -> str:
+        # 兼容保留：内部委托至组件函数
+        return normalize_store_type(value)
+
+    def _safe_float(self, v, default: float = 0.0) -> float:
+        # 兼容保留：内部委托至组件函数
+        return safe_float(v, default)
+
+    def _structured_score(self, store_info, query_context: dict) -> float:
+        """兼容保留：基于结构化字段的重排分数（0-1）。"""
+        return structured_score(store_info, query_context)
+
+    def _ensure_search_ready(self) -> None:
+        if self.index is None:
+            raise ValueError("FAISS索引未加载，请先调用load_index()或build_index()")
+        if self.metadata is None:
+            self._ensure_metadata_loaded()
+
+    def _resolve_candidate_store_ids(self, store_location: Optional[str]):
+        log_info("    → 筛选候选店铺...")
+        candidate_store_ids = candidate_store_ids_for_location(self.metadata, store_location)
+        if candidate_store_ids is not None:
+            normalized_location = self._normalize_store_location(store_location)
+            log_info(
+                f"    → 找到 {len(candidate_store_ids)} 个候选店铺（店舗立地: {normalized_location}）"
+            )
+            return candidate_store_ids
+
+        if store_location and "store_location" in self.metadata.columns:
+            normalized_location = self._normalize_store_location(store_location)
+            print(f"    ⚠ 没有找到店舗立地为'{normalized_location}'的候选店铺，使用全部店铺")
+        else:
+            log_info("    → 未指定店舗立地，使用全部店铺作为候选")
+        return None
+
+    @staticmethod
+    def _normalize_query_vector(query_vector: np.ndarray) -> np.ndarray:
+        query_norm = np.linalg.norm(query_vector)
+        if query_norm == 0:
+            query_norm = 1
+        normalized_query = query_vector / query_norm
+        return normalized_query.reshape(1, -1).astype("float32")
+
+    def _resolve_search_k(self, candidate_store_ids, k: int) -> int:
+        if candidate_store_ids is not None:
+            return max(1, len(self.metadata))
+        return max(1, k)
+
+    def _collect_similar_stores(
+        self,
+        similarities,
+        indices,
+        candidate_store_ids,
+        k: int,
+        query_context: Optional[dict],
+    ) -> List[SimilarStore]:
+        log_info("    → 过滤并构建相似店铺列表...")
+        similar_stores: List[SimilarStore] = []
+        for similarity, idx in zip(similarities[0], indices[0]):
+            store_info = self.metadata.iloc[idx]
+            store_id_str = str(store_info["store_id"])
+
+            if candidate_store_ids is not None and store_id_str not in candidate_store_ids:
+                continue
+
+            similarity_score = float(max(0.0, similarity))
+            similar_store = build_similar_store(
+                store_info=store_info,
+                base_similarity=similarity_score,
+                query_context=query_context,
+            )
+            similar_stores.append(similar_store)
+
+            if len(similar_stores) <= 3:
+                log_info(f"    → 店铺 {store_info['store_name']}: 余弦相似度={similarity:.3f}")
+
+            if len(similar_stores) >= max(k, 20):
+                break
+        return similar_stores
+
+    @staticmethod
+    def _sort_and_trim(stores: List[SimilarStore], k: int) -> List[SimilarStore]:
+        return sorted(stores, key=lambda s: s.similarity_score, reverse=True)[:k]
+
+    def search_similar_stores(
+        self,
+        query_vector: np.ndarray,
+        store_location: str = None,
+        k: int = 5,
+        query_context: Optional[dict] = None,
+    ) -> List[SimilarStore]:
         """
         搜索相似店铺
 
@@ -70,98 +181,44 @@ class FAISSVectorService:
         2. 在候选店铺中用FAISS找Top-K最相似的
 
         Args:
-            query_vector: 查询向量 (527维)
+            query_vector: 查询向量 (531维)
             store_location: 店舗立地（位置类型），如"駅前"、"商店街"、"郊外"等
             k: 返回Top-K个相似店铺
 
         Returns:
             相似店铺列表
         """
-        if self.index is None:
-            raise ValueError("FAISS索引未加载，请先调用load_index()或build_index()")
+        self._ensure_search_ready()
+        candidate_store_ids = self._resolve_candidate_store_ids(store_location)
 
-        # 1. 根据店舗立地筛选候选店铺
-        print(f"    → 筛选候选店铺...")
-        if store_location and 'store_location' in self.metadata.columns:
-            # 筛选出相同位置类型的店铺
-            candidate_mask = self.metadata['store_location'] == store_location
-            candidate_indices = self.metadata[candidate_mask].index.tolist()
+        log_info("    → 归一化查询向量...")
+        normalized_query = self._normalize_query_vector(query_vector)
 
-            if len(candidate_indices) == 0:
-                print(f"    ⚠ 没有找到店舗立地为'{store_location}'的候选店铺，使用全部店铺")
-                candidate_indices = list(range(len(self.metadata)))
-            else:
-                print(f"    → 找到 {len(candidate_indices)} 个候选店铺（店舗立地: {store_location}）")
-        else:
-            # 如果没有指定位置类型，使用全部店铺
-            candidate_indices = list(range(len(self.metadata)))
-            print(f"    → 未指定店舗立地，使用全部 {len(candidate_indices)} 个店铺作为候选")
-
-        # 2. 归一化查询向量（用于余弦相似度）
-        print(f"    → 归一化查询向量...")
-        query_norm = np.linalg.norm(query_vector)
-        if query_norm == 0:
-            query_norm = 1
-        normalized_query = query_vector / query_norm
-        normalized_query = normalized_query.reshape(1, -1).astype('float32')
-
-        # 3. 在候选店铺中搜索Top-K
-        print(f"    → 执行FAISS向量搜索（余弦相似度）...")
-        
-        # 搜索更多结果以确保有足够的候选
-        search_k = min(len(candidate_indices), max(k * 2, 50))
+        log_info("    → 执行FAISS向量搜索（余弦相似度）...")
+        search_k = self._resolve_search_k(candidate_store_ids, k)
         similarities, indices = self.index.search(normalized_query, search_k)
-        print(f"    → FAISS返回 {len(indices[0])} 个结果")
-        
-        # 调试：打印前几个相似度值
-        print(f"    → 前5个余弦相似度: {similarities[0][:5]}")
+        log_info(f"    → FAISS返回 {len(indices[0])} 个结果")
+        log_info(f"    → 前5个余弦相似度: {similarities[0][:5]}")
 
-        # 4. 过滤出候选店铺中的结果
-        print(f"    → 过滤并构建相似店铺列表...")
-        similar_stores = []
-        
-        for similarity, idx in zip(similarities[0], indices[0]):
-            if idx in candidate_indices:
-                store_info = self.metadata.iloc[idx]
+        similar_stores = self._collect_similar_stores(
+            similarities=similarities,
+            indices=indices,
+            candidate_store_ids=candidate_store_ids,
+            k=k,
+            query_context=query_context,
+        )
 
-                # 余弦相似度范围是[-1, 1]，但对于归一化向量通常是[0, 1]
-                # 直接使用余弦相似度作为相似度分数
-                similarity_score = float(max(0.0, similarity))  # 确保非负
-                
-                # 从metadata读取完整特征（用于LLM prompt）
-                similar_store = SimilarStore(
-                    store_id=str(store_info['store_id']),
-                    store_name=store_info['store_name'],
-                    similarity_score=similarity_score,
-                    avg_sales=float(store_info['avg_sales']),
-                    satellite_image_path=store_info['satellite_image_path'],
-                    # 详细特征
-                    population=int(store_info.get('population', 0)),
-                    store_location=str(store_info.get('store_location', 'unknown')),
-                    store_type=str(store_info.get('store_type', 'unknown')),
-                    complex_facilities=str(store_info.get('complex_facilities', 'No')),
-                    parking=str(store_info.get('parking', 'No')),
-                    storefront_area=float(store_info.get('storefront_area', 0)),
-                    rent=float(store_info.get('rent', 0)),
-                    poi_office=int(store_info.get('poi_office', 0)),
-                    poi_industrial=int(store_info.get('poi_industrial', 0)),
-                    poi_education=int(store_info.get('poi_education', 0)),
-                    poi_retail=int(store_info.get('poi_retail', 0)),
-                    poi_tourism=int(store_info.get('poi_tourism', 0))
-                )
-                similar_stores.append(similar_store)
-                
-                # 调试：打印相似度
-                if len(similar_stores) <= 3:
-                    print(f"    → 店铺 {store_info['store_name']}: 余弦相似度={similarity:.3f}")
-
-                # 达到k个就停止
-                if len(similar_stores) >= k:
-                    break
-
-        # 5. 如果候选店铺不足k个，补充其他店铺
         if len(similar_stores) < k:
             print(f"    ⚠ 候选店铺中只找到 {len(similar_stores)} 个相似店铺，少于要求的 {k} 个")
-            # 可以选择补充其他位置类型的店铺，或者就返回现有的
+        return self._sort_and_trim(similar_stores, k)
 
-        return similar_stores
+    def get_candidate_stores(self, store_location: str, limit: int = 200) -> List[Dict[str, Any]]:
+        """
+        根据店舗立地返回候选店铺列表（用于前端候选展示/校验）。
+        """
+        self._ensure_metadata_loaded()
+        return candidate_rows_for_location(
+            metadata=self.metadata,
+            store_location=store_location,
+            limit=limit,
+        )

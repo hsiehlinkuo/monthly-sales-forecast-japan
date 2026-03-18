@@ -6,7 +6,11 @@ LangGraph 状态定义
 LangGraph的状态是一个TypedDict，每个节点可以读取和更新状态。
 """
 from typing import TypedDict, List, Dict, Optional, Literal
-from dataclasses import dataclass, field
+
+try:
+    from config import TRAIN_MONTHS, PREDICT_MONTHS
+except ModuleNotFoundError:
+    from task1_monthly_prediction.config import TRAIN_MONTHS, PREDICT_MONTHS
 
 
 class ShopData(TypedDict):
@@ -110,8 +114,6 @@ class GraphState(TypedDict):
 
 def create_initial_state(shop_name: str = None, shop_id: str = None) -> GraphState:
     """创建初始状态"""
-    from config import TRAIN_MONTHS, PREDICT_MONTHS
-    
     return GraphState(
         shop_name=shop_name or "",
         shop_id=shop_id,

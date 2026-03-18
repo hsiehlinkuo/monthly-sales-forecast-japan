@@ -8,12 +8,12 @@
 3. 获取趋势信息
 4. 获取真实销售等级（训练阶段）
 """
-import sys
-from pathlib import Path
-sys.path.append(str(Path(__file__).parent.parent))
-
-from state import GraphState, MonthData
-from utils.data_loader import DataLoader
+try:
+    from state import GraphState, MonthData
+    from utils.data_loader import DataLoader
+except ModuleNotFoundError:
+    from task1_monthly_prediction.state import GraphState, MonthData
+    from task1_monthly_prediction.utils.data_loader import DataLoader
 
 
 def load_month_data(state: GraphState) -> dict:

@@ -8,16 +8,32 @@ from pathlib import Path
 from typing import Dict, List, Optional
 import pandas as pd
 
-import sys
-sys.path.append(str(Path(__file__).parent.parent))
-from config import (
-    TRAFFIC_CSV, SATELLITE_DIR, PROCESSED_DATA_DIR,
-    SHOP_STATS_EXCEL, PROMOTION_CSV, SHOPS_WITH_PROMOTION
-)
+try:
+    from config import (
+        TRAFFIC_CSV, SATELLITE_DIR, PROCESSED_DATA_DIR,
+        SHOP_STATS_EXCEL, SHOPS_WITH_PROMOTION
+    )
+    from utils.data_loader_components import (
+        choose_prompt_type,
+        has_promotion_in_month,
+        has_traffic_in_sales_json,
+    )
+except ModuleNotFoundError:
+    from task1_monthly_prediction.config import (
+        TRAFFIC_CSV, SATELLITE_DIR, PROCESSED_DATA_DIR,
+        SHOP_STATS_EXCEL, SHOPS_WITH_PROMOTION
+    )
+    from task1_monthly_prediction.utils.data_loader_components import (
+        choose_prompt_type,
+        has_promotion_in_month,
+        has_traffic_in_sales_json,
+    )
 
 
 class DataLoader:
     """数据加载器"""
+    _traffic_df_cache: Optional[pd.DataFrame] = None
+    _shop_stats_df_cache: Optional[pd.DataFrame] = None
     
     def __init__(self, shop_name: str):
         self.shop_name = shop_name
@@ -25,19 +41,40 @@ class DataLoader:
         self.output_dir = PROCESSED_DATA_DIR / f"shop_{self.shop_id}"
         self.sales_dir = self.output_dir / "sales"
         self.promotion_dir = self.output_dir / "promotion"
+        self.sales_parquet_path = self.sales_dir / f"{self.shop_id}_sales.parquet"
+        self.promotion_parquet_path = self.promotion_dir / f"{self.shop_id}_promotion.parquet"
+        self._sales_payload_map: Optional[Dict[str, Dict]] = None
+        self._promotion_payload_map: Optional[Dict[str, Dict]] = None
     
     def _get_shop_id(self) -> str:
         """从人流CSV获取店铺ID"""
-        if not TRAFFIC_CSV.exists():
-            raise FileNotFoundError(f"人流数据CSV不存在: {TRAFFIC_CSV}")
-        
-        df = pd.read_csv(TRAFFIC_CSV)
+        df = self._load_traffic_df()
         row = df[df["store_name"] == self.shop_name]
         
         if row.empty:
             raise ValueError(f"找不到店铺: {self.shop_name}")
         
         return str(int(row["store_CD"].iloc[0]))
+
+    @classmethod
+    def _load_traffic_df(cls) -> pd.DataFrame:
+        """加载并缓存人流CSV。"""
+        if cls._traffic_df_cache is not None:
+            return cls._traffic_df_cache
+        if not TRAFFIC_CSV.exists():
+            raise FileNotFoundError(f"人流数据CSV不存在: {TRAFFIC_CSV}")
+        cls._traffic_df_cache = pd.read_csv(TRAFFIC_CSV)
+        return cls._traffic_df_cache
+
+    @classmethod
+    def _load_shop_stats_df(cls) -> Optional[pd.DataFrame]:
+        """加载并缓存销量统计Excel。"""
+        if not SHOP_STATS_EXCEL.exists():
+            return None
+        if cls._shop_stats_df_cache is not None:
+            return cls._shop_stats_df_cache
+        cls._shop_stats_df_cache = pd.read_excel(SHOP_STATS_EXCEL)
+        return cls._shop_stats_df_cache
     
     def check_availability(self) -> Dict[str, bool]:
         """检测各类数据可用性"""
@@ -51,9 +88,10 @@ class DataLoader:
         return (SATELLITE_DIR / f"{self.shop_id}.png").exists()
     
     def _has_traffic(self) -> bool:
-        if not TRAFFIC_CSV.exists():
+        try:
+            df = self._load_traffic_df()
+        except Exception:
             return False
-        df = pd.read_csv(TRAFFIC_CSV, usecols=["store_name"])
         return self.shop_name in df["store_name"].values
     
     def _has_promotion(self) -> bool:
@@ -62,28 +100,56 @@ class DataLoader:
         if self.shop_id not in SHOPS_WITH_PROMOTION:
             return False
         
-        # 然后检查是否有促销JSON文件
+        # 然后检查是否有促销Parquet或JSON文件
+        if self.promotion_parquet_path.exists():
+            return True
         if self.promotion_dir.exists():
             return len(list(self.promotion_dir.glob("*.json"))) > 0
         return False
+
+    def _load_payload_map_from_parquet(self, parquet_path: Path) -> Optional[Dict[str, Dict]]:
+        """从Parquet加载 month -> payload 映射。"""
+        if not parquet_path.exists():
+            return None
+
+        try:
+            df = pd.read_parquet(parquet_path, columns=["month", "payload_json"])
+            payload_map: Dict[str, Dict] = {}
+            for _, row in df.iterrows():
+                month = str(row.get("month", ""))
+                payload_json = row.get("payload_json")
+                if not month or payload_json is None:
+                    continue
+                if isinstance(payload_json, str):
+                    payload_map[month] = json.loads(payload_json)
+                elif isinstance(payload_json, dict):
+                    payload_map[month] = payload_json
+            return payload_map
+        except Exception as e:
+            print(f"[DataLoader] Parquet读取失败 {parquet_path.name}: {e}")
+            return None
+
+    def _get_sales_payload_map(self) -> Dict[str, Dict]:
+        if self._sales_payload_map is not None:
+            return self._sales_payload_map
+        self._sales_payload_map = self._load_payload_map_from_parquet(self.sales_parquet_path) or {}
+        return self._sales_payload_map
+
+    def _get_promotion_payload_map(self) -> Dict[str, Dict]:
+        if self._promotion_payload_map is not None:
+            return self._promotion_payload_map
+        self._promotion_payload_map = self._load_payload_map_from_parquet(self.promotion_parquet_path) or {}
+        return self._promotion_payload_map
     
     def select_prompt_type(self, availability: Dict[str, bool]) -> str:
         """根据数据可用性选择Prompt类型（店铺级别）"""
-        has_sat = availability["satellite"]
-        has_trf = availability["traffic"]
-        # 只有在促销店铺列表中才考虑促销数据
         has_prm = availability["promotion"] and self.shop_id in SHOPS_WITH_PROMOTION
-        
-        if has_sat and has_trf and has_prm:
-            return "输入32"
-        elif has_sat and has_trf:
-            return "输入42"
-        elif has_sat and has_prm:
-            return "输入52"
-        elif has_sat:
-            return "输入22"
-        else:
-            return "输入12"
+        return choose_prompt_type(
+            has_satellite=availability["satellite"],
+            has_traffic=availability["traffic"],
+            has_promotion=has_prm,
+            no_satellite_prompt="输入12",
+        )
     
     def select_prompt_type_for_month(self, month: str, has_satellite: bool, has_traffic: bool) -> str:
         """
@@ -97,29 +163,29 @@ class DataLoader:
         Returns:
             Prompt类型
         """
-        # 检查该月份销量JSON是否包含人流数据
         sales_json = self.load_sales_json(month)
-        has_trf_this_month = False
-        if sales_json and has_traffic:
-            # 检查JSON中是否有人流字段
-            has_trf_this_month = "surrounding crowd flow volume in current month" in sales_json
-        
-        # 只要店铺在促销店铺列表中，就使用含促销数据的prompt
-        has_prm = self.shop_id in SHOPS_WITH_PROMOTION
-        
-        if has_satellite and has_trf_this_month and has_prm:
-            return "输入32"
-        elif has_satellite and has_trf_this_month:
-            return "输入42"
-        elif has_satellite and has_prm:
-            return "输入52"
-        elif has_satellite:
-            return "输入22"
-        else:
-            return "输入11"
+        has_trf_this_month = has_traffic_in_sales_json(sales_json, has_traffic)
+
+        promotion_json = self.load_promotion_json(month)
+        has_prm_this_month = has_promotion_in_month(
+            shop_id=self.shop_id,
+            promotion_json=promotion_json,
+            shops_with_promotion=SHOPS_WITH_PROMOTION,
+        )
+
+        return choose_prompt_type(
+            has_satellite=has_satellite,
+            has_traffic=has_trf_this_month,
+            has_promotion=has_prm_this_month,
+            no_satellite_prompt="输入11",
+        )
     
     def load_sales_json(self, month: str) -> Optional[Dict]:
-        """加载指定月份的销量JSON"""
+        """加载指定月份的销量数据（Parquet优先，JSON兜底）"""
+        payload_map = self._get_sales_payload_map()
+        if month in payload_map:
+            return payload_map[month]
+
         path = self.sales_dir / f"{self.shop_id}_{month}.json"
         if not path.exists():
             return None
@@ -127,7 +193,11 @@ class DataLoader:
             return json.load(f)
     
     def load_promotion_json(self, month: str) -> Optional[Dict]:
-        """加载指定月份的促销JSON"""
+        """加载指定月份的促销数据（Parquet优先，JSON兜底）"""
+        payload_map = self._get_promotion_payload_map()
+        if month in payload_map:
+            return payload_map[month]
+
         path = self.promotion_dir / f"{self.shop_id}_{month}_promotion.json"
         if not path.exists():
             return None
@@ -146,8 +216,15 @@ class DataLoader:
         """从生成的JSON文件和shop_sales_stats.xlsx中提取真实销售等级"""
         truth = {}
         
-        # 首先从JSON文件中读取
-        if self.sales_dir.exists():
+        # 首先从Parquet或JSON中读取
+        payload_map = self._get_sales_payload_map()
+        if payload_map:
+            for data in payload_map.values():
+                month = data.get("current month")
+                level = data.get("sales level in current month")
+                if month and level:
+                    truth[month] = level
+        elif self.sales_dir.exists():
             for f in sorted(self.sales_dir.glob(f"{self.shop_id}_*.json")):
                 with open(f, "r", encoding="utf-8") as fp:
                     data = json.load(fp)
@@ -157,9 +234,10 @@ class DataLoader:
                         truth[month] = level
         
         # 然后从shop_sales_stats.xlsx补充缺失的月份（如202503）
-        if SHOP_STATS_EXCEL.exists():
+        stats_df = self._load_shop_stats_df()
+        if stats_df is not None:
             try:
-                df = pd.read_excel(SHOP_STATS_EXCEL)
+                df = stats_df
                 shop_row = df[df["店舗コード"] == int(self.shop_id)]
                 if shop_row.empty:
                     shop_row = df[df["店舗名"] == self.shop_name]
@@ -182,7 +260,10 @@ class DataLoader:
     
     def _sales_to_level(self, sales: float) -> int:
         """将销售额转换为等级"""
-        from config import LEVEL_RANGES
+        try:
+            from config import LEVEL_RANGES
+        except ModuleNotFoundError:
+            from task1_monthly_prediction.config import LEVEL_RANGES
         for low, high, lvl in LEVEL_RANGES:
             if low <= sales < high:
                 return lvl
@@ -193,11 +274,12 @@ class DataLoader:
         获取指定月份的趋势（当月→下月的历史变化规律）
         使用该店铺3年整的数据统计
         """
-        if not SHOP_STATS_EXCEL.exists():
+        stats_df = self._load_shop_stats_df()
+        if stats_df is None:
             return "fluctuating"
         
         try:
-            df = pd.read_excel(SHOP_STATS_EXCEL)
+            df = stats_df
             
             # 找到该店铺的行
             shop_row = df[df["店舗コード"] == int(self.shop_id)]
@@ -255,11 +337,12 @@ class DataLoader:
     
     def get_real_sales_amount(self, month: str) -> Optional[float]:
         """从shop_sales_stats.xlsx获取指定月份的真实销售额"""
-        if not SHOP_STATS_EXCEL.exists():
+        stats_df = self._load_shop_stats_df()
+        if stats_df is None:
             return None
         
         try:
-            df = pd.read_excel(SHOP_STATS_EXCEL)
+            df = stats_df
             
             # 找到该店铺的行
             shop_row = df[df["店舗コード"] == int(self.shop_id)]
@@ -284,7 +367,10 @@ class DataLoader:
             return None
     
     def get_available_months(self) -> List[str]:
-        """获取已有JSON文件的月份列表"""
+        """获取已有数据的月份列表（Parquet优先）"""
+        payload_map = self._get_sales_payload_map()
+        if payload_map:
+            return sorted(payload_map.keys())
         if not self.sales_dir.exists():
             return []
         

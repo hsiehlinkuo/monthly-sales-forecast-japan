@@ -1,15 +1,29 @@
-import numpy as np
-from datetime import datetime
-from typing import List
+import os
 import asyncio
+import copy
+import time
+from datetime import datetime
+from typing import Dict, List, Optional, Tuple
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from ..models.store import NewStoreRequest, StoreVector, PredictionResult
+import threading
+
+from api.logger import log_info, log_warning, log_error, log_success
+
+from ..models.store import PredictionResult
 from .satellite_service import SatelliteImageService
 from .clip_service import CLIPEmbeddingService
 from .faiss_service import FAISSVectorService
 from .llm_service import LLMPredictionService
-import json
+from .prediction_components import (
+    aggregate_llm_predictions,
+    compose_weighted_query_vector,
+    encode_location_type_onehot,
+    extract_poi_features,
+    extract_store_attributes,
+    parse_llm_output,
+    save_prediction_result,
+)
 
 
 # 创建线程池用于CPU密集型任务
@@ -33,11 +47,30 @@ class NewStorePredictionService:
         self.clip_service = CLIPEmbeddingService()
         self.faiss_service = FAISSVectorService(faiss_index_path, metadata_path)
         self.llm_service = LLMPredictionService(openai_api_key, openai_base_url, openai_model)
-        """初始化所有服务"""
-        self.satellite_service = SatelliteImageService(mapbox_token)
-        self.clip_service = CLIPEmbeddingService()
-        self.faiss_service = FAISSVectorService(faiss_index_path, metadata_path)
-        self.llm_service = LLMPredictionService(openai_api_key, openai_base_url, openai_model)
+        # 查询向量分段加权（无需重建索引即可生效）
+        self.image_weight = float(os.getenv("TASK2_QUERY_IMAGE_WEIGHT", "0.75"))
+        self.poi_weight = float(os.getenv("TASK2_QUERY_POI_WEIGHT", "1.35"))
+        self.attr_weight = float(os.getenv("TASK2_QUERY_ATTR_WEIGHT", "1.25"))
+        self._prediction_metrics_lock = threading.Lock()
+        self._last_prediction_metrics: Optional[Dict] = None
+
+    def _ensure_prediction_metrics_state(self) -> None:
+        if not hasattr(self, "_prediction_metrics_lock"):
+            self._prediction_metrics_lock = threading.Lock()
+        if not hasattr(self, "_last_prediction_metrics"):
+            self._last_prediction_metrics = None
+
+    def _record_prediction_metrics(self, payload: Dict) -> None:
+        self._ensure_prediction_metrics_state()
+        with self._prediction_metrics_lock:
+            self._last_prediction_metrics = copy.deepcopy(payload)
+
+    def get_last_prediction_metrics(self) -> Optional[Dict]:
+        self._ensure_prediction_metrics_state()
+        with self._prediction_metrics_lock:
+            if self._last_prediction_metrics is None:
+                return None
+            return copy.deepcopy(self._last_prediction_metrics)
 
     def generate_store_id(self) -> str:
         """生成新店铺ID"""
@@ -45,111 +78,189 @@ class NewStorePredictionService:
         return f"NS_{timestamp}"
 
     def extract_poi_features(self, poi_counts: dict) -> List[float]:
-        """
-        提取POI特征（10维）
-
-        从前端传入的POI数据中提取特征
-        """
-        # 前端提供的5个POI维度
-        features = [
-            float(poi_counts.get("office", 0)),
-            float(poi_counts.get("industrial_logistics", 0)),
-            float(poi_counts.get("education_culture", 0)),
-            float(poi_counts.get("tourism", 0)),
-            float(poi_counts.get("retail_dining", 0))
-        ]
-
-        # 补齐到10维（添加5个占位符）
-        while len(features) < 10:
-            features.append(0.0)
-
-        return features[:10]
+        """兼容入口：提取POI特征（10维）。"""
+        return extract_poi_features(poi_counts)
 
     def extract_store_attributes(self, characteristics: dict) -> List[float]:
-        """
-        提取店铺属性特征（4维）+ 位置类型One-Hot（5维）= 9维
-
-        店铺属性（4维）:
-        - complex_facilities (複合施設)
-        - parking (駐車場)
-        - storefront_area (店面面积)
-        - rent (租金)
-        
-        位置类型One-Hot（5维）:
-        - 駅前, 商店街, オフイス, 郊外, 住宅
-        """
-        complex_facilities = characteristics.get("complex_facilities", "No")
-        parking = characteristics.get("parking", "No")
-        storefront_area = characteristics.get("storefront_area", 0)
-        rent = characteristics.get("rent", 0)
-        store_location = characteristics.get("store_location", "other")
-
-        # 将Yes/No字符串转换为1.0/0.0
-        complex_value = 1.0 if complex_facilities == "Yes" else 0.0
-        parking_value = 1.0 if parking == "Yes" else 0.0
-
-        # 店铺属性（4维）
-        attributes = [
-            complex_value,
-            parking_value,
-            float(storefront_area) / 1000.0,  # 归一化
-            float(rent) / 10000.0,  # 归一化
-        ]
-        
-        # 位置类型One-Hot编码（5维）
-        location_onehot = self._encode_location_type_onehot(store_location)
-        
-        # 合并：4维属性 + 5维位置 = 9维
-        return attributes + location_onehot
+        """兼容入口：提取店铺属性特征（9维）。"""
+        return extract_store_attributes(characteristics)
 
     def _encode_location_type_onehot(self, location: str) -> List[float]:
-        """
-        One-Hot编码位置类型（5维）
-        
-        位置类型顺序: [駅前, 商店街, オフイス, 郊外, 住宅]
-        
-        Args:
-            location: 位置类型（日文或英文）
-            
-        Returns:
-            5维One-Hot向量，例如：
-            - "駅前" → [1, 0, 0, 0, 0]
-            - "商店街" → [0, 1, 0, 0, 0]
-            - "other" → [0, 0, 0, 0, 0]（全0表示未知类型）
-        """
-        # 定义位置类型顺序
-        location_types = ["駅前", "商店街", "オフイス", "郊外", "住宅"]
-        
-        # 前端英文到日文的映射
-        location_map = {
-            "Station Front": "駅前",
-            "station": "駅前",
-            "Shopping Street": "商店街",
-            "shopping_street": "商店街",
-            "Office": "オフイス",
-            "office": "オフイス",
-            "Suburban": "郊外",
-            "suburban": "郊外",
-            "Residential": "住宅",
-            "residential": "住宅",
-            # 日文直接映射
-            "駅前": "駅前",
-            "商店街": "商店街",
-            "オフイス": "オフイス",
-            "郊外": "郊外",
-            "住宅": "住宅"
-        }
-        
-        # 转换为日文
-        location_jp = location_map.get(location, None)
-        
-        # One-Hot编码
-        encoding = [0.0] * 5
-        if location_jp and location_jp in location_types:
-            idx = location_types.index(location_jp)
-            encoding[idx] = 1.0
-        
-        return encoding
+        """兼容入口：One-Hot编码位置类型（5维）。"""
+        return encode_location_type_onehot(location)
+
+    def _log_prediction_start(self) -> None:
+        log_info("=" * 70)
+        log_info("开始新店铺预测流程")
+        log_info("=" * 70)
+
+    def _generate_new_store_id(self) -> str:
+        log_info("[1/7] 生成新店铺ID...")
+        store_id = self.generate_store_id()
+        log_success(f"  ✓ 店铺ID: {store_id}")
+        return store_id
+
+    async def _download_satellite_image(
+        self, loop: asyncio.AbstractEventLoop, request_data: dict, store_id: str
+    ) -> str:
+        # 2. 下载卫星图（IO密集型，在线程池中执行）
+        log_info("[2/7] 下载卫星图像...")
+        log_info(f"  位置: ({request_data['lat']:.4f}, {request_data['lon']:.4f})")
+        log_info("  配置: zoom=16, size=1280x1280, style=satellite-streets-v12")
+        satellite_image_path = await loop.run_in_executor(
+            _executor,
+            self.satellite_service.download_satellite_image,
+            request_data["lat"],
+            request_data["lon"],
+            store_id,
+        )
+        log_success(f"  ✓ 卫星图已保存: {satellite_image_path}")
+        return satellite_image_path
+
+    async def _generate_image_embedding(
+        self, loop: asyncio.AbstractEventLoop, satellite_image_path: str
+    ):
+        # 3. 生成图像embedding（CPU密集型，在线程池中执行）
+        log_info("[3/7] 使用CLIP模型生成图像embedding...")
+        log_info("  模型: openai/clip-vit-base-patch32")
+        image_embedding = await loop.run_in_executor(
+            _executor, self.clip_service.get_image_embedding, satellite_image_path
+        )
+        log_success("  ✓ 生成512维图像向量")
+        return image_embedding
+
+    def _extract_query_features(self, request_data: dict) -> Tuple[List[float], List[float]]:
+        # 4. 提取POI特征和店铺属性（轻量级，直接执行）
+        log_info("[4/7] 提取店铺特征...")
+        poi_features = self.extract_poi_features(request_data.get("poi_counts", {}))
+        store_attributes = self.extract_store_attributes(request_data)
+        log_success("  ✓ POI特征: 10维")
+        log_success("  ✓ 店铺属性: 9维 (4维属性 + 5维位置One-Hot)")
+        return poi_features, store_attributes
+
+    def _build_query_vector(
+        self,
+        image_embedding,
+        poi_features: List[float],
+        store_attributes: List[float],
+    ):
+        # 5. 构建完整向量 (531维)
+        log_info("[5/7] 构建完整特征向量...")
+        full_vector = compose_weighted_query_vector(
+            image_embedding=image_embedding,
+            poi_features=poi_features,
+            store_attributes=store_attributes,
+            image_weight=self.image_weight,
+            poi_weight=self.poi_weight,
+            attr_weight=self.attr_weight,
+        )
+        log_success(f"  ✓ 完整向量: {len(full_vector)}维 (512+10+9)")
+        log_info(
+            f"  查询权重: image={self.image_weight}, poi={self.poi_weight}, attr={self.attr_weight}"
+        )
+        return full_vector
+
+    async def _search_similar_stores(
+        self,
+        loop: asyncio.AbstractEventLoop,
+        full_vector,
+        request_data: dict,
+    ):
+        # 6. FAISS搜索相似店铺（CPU密集型，在线程池中执行）
+        log_info("[6/7] FAISS向量搜索相似店铺...")
+        store_location = request_data.get("store_location")
+        log_info(f"  筛选条件: store_location={store_location}")
+        log_info("  搜索Top 5相似店铺...")
+        similar_stores = await loop.run_in_executor(
+            _executor,
+            self.faiss_service.search_similar_stores,
+            full_vector,
+            store_location,
+            5,
+            request_data,
+        )
+        if not similar_stores:
+            raise ValueError("未找到可用的相似店铺，无法完成预测")
+        log_success(f"  ✓ 找到{len(similar_stores)}个相似店铺:")
+        for i, store in enumerate(similar_stores, 1):
+            log_info(
+                f"    [{i}] {store.store_name} (相似度: {store.similarity_score:.3f}, 销售额: ¥{store.avg_sales:,.0f})"
+            )
+        return similar_stores
+
+    async def _predict_with_llm(
+        self,
+        loop: asyncio.AbstractEventLoop,
+        satellite_image_path: str,
+        request_data: dict,
+        similar_stores: List,
+    ) -> Dict:
+        # 7. LLM预测（IO密集型，在线程池中执行）
+        log_info("[7/7] LLM预测销售额...")
+        log_info(f"  模型: {self.llm_service.model}")
+        log_info(
+            f"  策略: 并发调用，逐个预测Top5相似店铺 (parallelism={self.llm_service.parallelism})"
+        )
+        return await loop.run_in_executor(
+            _executor,
+            self.llm_service.predict_sales,
+            satellite_image_path,
+            request_data,
+            similar_stores,
+        )
+
+    def _log_llm_outputs(self, llm_predictions: List[Dict]) -> None:
+        log_info("[8/8] 解析LLM预测结果...")
+        for i, pred in enumerate(llm_predictions):
+            log_info(f"  [{i+1}] {pred['reference_store']} - LLM原始返回:")
+            log_info(f"      {pred['prediction_text'][:500]}...")
+
+    @staticmethod
+    def _log_summary_metrics(summary) -> None:
+        if summary.parsed_predictions:
+            log_info("计算Top-K累积平均预测...")
+            log_success(f"  ✓ Top1预测: ¥{summary.top1_prediction:,.0f}")
+            log_success(f"  ✓ Top2平均: ¥{summary.top2_avg:,.0f}")
+            log_success(f"  ✓ Top3平均: ¥{summary.top3_avg:,.0f}")
+            log_success(f"  ✓ Top4平均: ¥{summary.top4_avg:,.0f}")
+            log_success(f"  ✓ Top5平均: ¥{summary.top5_avg:,.0f}")
+            return
+
+        log_warning("  ⚠ LLM预测失败，使用相似店铺平均值作为基准")
+        log_success(f"  ✓ Top1预测: ¥{summary.top1_prediction:,.0f}")
+        log_success(f"  ✓ Top2平均: ¥{summary.top2_avg:,.0f}")
+        log_success(f"  ✓ Top3平均: ¥{summary.top3_avg:,.0f}")
+        log_success(f"  ✓ Top4平均: ¥{summary.top4_avg:,.0f}")
+        log_success(f"  ✓ Top5平均: ¥{summary.top5_avg:,.0f}")
+
+    def _build_prediction_result(self, store_id: str, similar_stores: List, summary) -> PredictionResult:
+        log_info("=" * 70)
+        log_success(f"预测完成！新店铺ID: {store_id}")
+        log_info("=" * 70)
+        return PredictionResult(
+            new_store_id=store_id,
+            top1_prediction=summary.top1_prediction,
+            top2_avg=summary.top2_avg,
+            top3_avg=summary.top3_avg,
+            top4_avg=summary.top4_avg,
+            top5_avg=summary.top5_avg,
+            similar_stores=similar_stores,
+            reasoning=summary.combined_reasoning,
+        )
+
+    def _summarize_llm_predictions(self, similar_stores: List, llm_predictions: List[Dict]):
+        self._log_llm_outputs(llm_predictions)
+        summary = aggregate_llm_predictions(
+            similar_stores=similar_stores,
+            llm_predictions=llm_predictions,
+        )
+        for pred in summary.parsed_predictions:
+            log_success(
+                f"  ✓ [Rank {pred['rank']}] {pred['reference_store']}: "
+                f"预测销售额 ¥{pred['predicted_sales']:,.0f}"
+            )
+        self._log_summary_metrics(summary)
+        return summary
 
     async def predict(self, request_data: dict) -> PredictionResult:
         """
@@ -162,209 +273,102 @@ class NewStorePredictionService:
             预测结果
         """
         loop = asyncio.get_event_loop()
-        
-        print("\n" + "=" * 70)
-        print("开始新店铺预测流程")
-        print("=" * 70)
-        
-        # 1. 生成店铺ID
-        print("\n[1/7] 生成新店铺ID...")
-        store_id = self.generate_store_id()
-        print(f"  ✓ 店铺ID: {store_id}")
+        self._log_prediction_start()
 
-        # 2. 下载卫星图（IO密集型，在线程池中执行）
-        print(f"\n[2/7] 下载卫星图像...")
-        print(f"  位置: ({request_data['lat']:.4f}, {request_data['lon']:.4f})")
-        print(f"  配置: zoom=16, size=1280x1280, style=satellite-streets-v12")
-        satellite_image_path = await loop.run_in_executor(
-            _executor,
-            self.satellite_service.download_satellite_image,
-            request_data["lat"],
-            request_data["lon"],
-            store_id
-        )
-        print(f"  ✓ 卫星图已保存: {satellite_image_path}")
+        start_ts = time.time()
+        started_at = datetime.fromtimestamp(start_ts).isoformat()
+        total_start = time.perf_counter()
+        stage_ms: Dict[str, int] = {}
+        current_stage = "generate_store_id"
+        store_id = ""
 
-        # 3. 生成图像embedding（CPU密集型，在线程池中执行）
-        print(f"\n[3/7] 使用CLIP模型生成图像embedding...")
-        print(f"  模型: openai/clip-vit-base-patch32")
-        image_embedding = await loop.run_in_executor(
-            _executor,
-            self.clip_service.get_image_embedding,
-            satellite_image_path
-        )
-        print(f"  ✓ 生成512维图像向量")
+        try:
+            t0 = time.perf_counter()
+            store_id = self._generate_new_store_id()
+            stage_ms[current_stage] = int((time.perf_counter() - t0) * 1000)
 
-        # 4. 提取POI特征和店铺属性（轻量级，直接执行）
-        print(f"\n[4/7] 提取店铺特征...")
-        poi_features = self.extract_poi_features(request_data.get("poi_counts", {}))
-        store_attributes = self.extract_store_attributes(request_data)
-        print(f"  ✓ POI特征: 10维")
-        print(f"  ✓ 店铺属性: 9维 (4维属性 + 5维位置One-Hot)")
+            current_stage = "download_satellite"
+            t0 = time.perf_counter()
+            satellite_image_path = await self._download_satellite_image(loop, request_data, store_id)
+            stage_ms[current_stage] = int((time.perf_counter() - t0) * 1000)
 
-        # 5. 构建完整向量 (531维)
-        print(f"\n[5/7] 构建完整特征向量...")
-        full_vector = np.concatenate([
-            image_embedding,  # 512维
-            poi_features,     # 10维
-            store_attributes  # 9维 (4+5)
-        ])
-        print(f"  ✓ 完整向量: {len(full_vector)}维 (512+10+9)")
+            current_stage = "image_embedding"
+            t0 = time.perf_counter()
+            image_embedding = await self._generate_image_embedding(loop, satellite_image_path)
+            stage_ms[current_stage] = int((time.perf_counter() - t0) * 1000)
 
-        # 6. FAISS搜索相似店铺（CPU密集型，在线程池中执行）
-        print(f"\n[6/7] FAISS向量搜索相似店铺...")
-        store_location = request_data.get("store_location")
-        print(f"  筛选条件: store_location={store_location}")
-        print(f"  搜索Top 5相似店铺...")
-        similar_stores = await loop.run_in_executor(
-            _executor,
-            self.faiss_service.search_similar_stores,
-            full_vector,
-            store_location,
-            5
-        )
-        print(f"  ✓ 找到{len(similar_stores)}个相似店铺:")
-        for i, store in enumerate(similar_stores, 1):
-            print(f"    [{i}] {store.store_name} (相似度: {store.similarity_score:.3f}, 销售额: ¥{store.avg_sales:,.0f})")
+            current_stage = "extract_features"
+            t0 = time.perf_counter()
+            poi_features, store_attributes = self._extract_query_features(request_data)
+            stage_ms[current_stage] = int((time.perf_counter() - t0) * 1000)
 
-        # 7. LLM预测（IO密集型，在线程池中执行）
-        print(f"\n[7/7] LLM预测销售额...")
-        print(f"  模型: gpt-4o")
-        print(f"  策略: 串行调用，逐个预测Top5相似店铺")
-        llm_result = await loop.run_in_executor(
-            _executor,
-            self.llm_service.predict_sales,
-            satellite_image_path,
-            request_data,
-            similar_stores
-        )
+            current_stage = "build_query_vector"
+            t0 = time.perf_counter()
+            full_vector = self._build_query_vector(image_embedding, poi_features, store_attributes)
+            stage_ms[current_stage] = int((time.perf_counter() - t0) * 1000)
 
-        # 8. 解析所有LLM输出并更新similar_stores
-        print(f"\n[8/8] 解析LLM预测结果...")
-        all_predictions = []
-        all_reasoning = []
+            current_stage = "faiss_search"
+            t0 = time.perf_counter()
+            similar_stores = await self._search_similar_stores(loop, full_vector, request_data)
+            stage_ms[current_stage] = int((time.perf_counter() - t0) * 1000)
 
-        for i, pred in enumerate(llm_result["predictions"]):
-            parsed = self._parse_llm_output(pred["prediction_text"])
-            if parsed.get("top1_prediction"):
-                # 更新对应的similar_store的predicted_sales
-                similar_stores[i].predicted_sales = parsed["top1_prediction"]
+            current_stage = "llm_predict"
+            t0 = time.perf_counter()
+            llm_result = await self._predict_with_llm(
+                loop,
+                satellite_image_path,
+                request_data,
+                similar_stores,
+            )
+            stage_ms[current_stage] = int((time.perf_counter() - t0) * 1000)
 
-                all_predictions.append({
-                    "rank": i + 1,
-                    "reference_store": pred["reference_store"],
-                    "reference_sales": pred["reference_sales"],
-                    "similarity_score": pred["similarity_score"],
-                    "predicted_sales": parsed["top1_prediction"],
-                    "reasoning": parsed.get("reasoning", "")
-                })
-                all_reasoning.append(f"[Rank {i+1}] Based on {pred['reference_store']}: {parsed.get('reasoning', '')}")
-                print(f"  ✓ [{i+1}] {pred['reference_store']}: 预测销售额 ¥{parsed['top1_prediction']:,.0f}")
+            current_stage = "postprocess_and_save"
+            t0 = time.perf_counter()
+            llm_predictions = llm_result.get("predictions", [])
+            summary = self._summarize_llm_predictions(similar_stores, llm_predictions)
+            result = self._build_prediction_result(store_id, similar_stores, summary)
+            self._save_prediction_result(result, request_data, satellite_image_path)
+            stage_ms[current_stage] = int((time.perf_counter() - t0) * 1000)
 
-        # 计算累积平均值（Cumulative Average）
-        print(f"\n计算Top-K累积平均预测...")
-        if all_predictions:
-            # 按rank排序（已经是排序的）
-            cumulative_predictions = []
-            for i in range(len(all_predictions)):
-                # 计算前i+1个预测的平均值
-                cumulative_avg = np.mean([p["predicted_sales"] for p in all_predictions[:i+1]])
-                cumulative_predictions.append(cumulative_avg)
-
-            # Top-K平均值就是累积平均值
-            top1_pred = cumulative_predictions[0] if len(cumulative_predictions) >= 1 else similar_stores[0].avg_sales
-            top2_avg = cumulative_predictions[1] if len(cumulative_predictions) >= 2 else top1_pred
-            top3_avg = cumulative_predictions[2] if len(cumulative_predictions) >= 3 else top2_avg
-            top4_avg = cumulative_predictions[3] if len(cumulative_predictions) >= 4 else top3_avg
-            top5_avg = cumulative_predictions[4] if len(cumulative_predictions) >= 5 else top4_avg
-
-            combined_reasoning = "\n\n".join(all_reasoning)
-            
-            print(f"  ✓ Top1预测: ¥{top1_pred:,.0f}")
-            print(f"  ✓ Top2平均: ¥{top2_avg:,.0f}")
-            print(f"  ✓ Top3平均: ¥{top3_avg:,.0f}")
-            print(f"  ✓ Top4平均: ¥{top4_avg:,.0f}")
-            print(f"  ✓ Top5平均: ¥{top5_avg:,.0f}")
-        else:
-            # 回退到相似店铺的平均销量
-            weighted_prediction = similar_stores[0].avg_sales
-            top1_pred = similar_stores[0].avg_sales
-            top2_avg = np.mean([s.avg_sales for s in similar_stores[:2]])
-            top3_avg = np.mean([s.avg_sales for s in similar_stores[:3]])
-            top4_avg = np.mean([s.avg_sales for s in similar_stores[:4]])
-            top5_avg = np.mean([s.avg_sales for s in similar_stores[:5]])
-            combined_reasoning = "LLM prediction failed, using similarity-based baseline."
-            
-            print(f"  ⚠ LLM预测失败，使用相似店铺平均值作为基准")
-            print(f"  ✓ Top1预测: ¥{top1_pred:,.0f}")
-            print(f"  ✓ Top2平均: ¥{top2_avg:,.0f}")
-            print(f"  ✓ Top3平均: ¥{top3_avg:,.0f}")
-            print(f"  ✓ Top4平均: ¥{top4_avg:,.0f}")
-            print(f"  ✓ Top5平均: ¥{top5_avg:,.0f}")
-
-        # 9. 构建最终结果
-        print(f"\n" + "=" * 70)
-        print(f"预测完成！新店铺ID: {store_id}")
-        print(f"=" * 70)
-        
-        result = PredictionResult(
-            new_store_id=store_id,
-            top1_prediction=top1_pred,
-            top2_avg=top2_avg,
-            top3_avg=top3_avg,
-            top4_avg=top4_avg,
-            top5_avg=top5_avg,
-            similar_stores=similar_stores,  # 包含predicted_sales字段
-            reasoning=combined_reasoning
-        )
-
-        # 10. 保存预测结果到文件
-        self._save_prediction_result(result, request_data, satellite_image_path)
-
-        return result
+            finished_at = datetime.now().isoformat()
+            total_ms = int((time.perf_counter() - total_start) * 1000)
+            self._record_prediction_metrics(
+                {
+                    "status": "succeeded",
+                    "started_at": started_at,
+                    "finished_at": finished_at,
+                    "total_ms": total_ms,
+                    "stage_ms": stage_ms,
+                    "new_store_id": store_id,
+                    "similar_store_count": len(similar_stores),
+                    "llm_prediction_count": len(llm_predictions),
+                    "parsed_prediction_count": len(summary.parsed_predictions),
+                }
+            )
+            return result
+        except Exception as exc:
+            finished_at = datetime.now().isoformat()
+            total_ms = int((time.perf_counter() - total_start) * 1000)
+            self._record_prediction_metrics(
+                {
+                    "status": "failed",
+                    "started_at": started_at,
+                    "finished_at": finished_at,
+                    "total_ms": total_ms,
+                    "stage_ms": stage_ms,
+                    "failed_stage": current_stage,
+                    "error": str(exc),
+                    "new_store_id": store_id or None,
+                }
+            )
+            raise
 
     def _parse_llm_output(self, llm_text: str) -> dict:
-        """
-        解析LLM输出的JSON
-
-        新格式:
-        {
-          "reasoning for the monthly average sales of the new store": [...],
-          "predicted monthly average sales of the new store": 7750000
-        }
-        """
-        try:
-            # 尝试提取JSON部分
-            start = llm_text.find("{")
-            end = llm_text.rfind("}") + 1
-            if start != -1 and end > start:
-                json_str = llm_text[start:end]
-                parsed = json.loads(json_str)
-
-                # 转换新格式到内部格式
-                result = {}
-
-                # 提取预测值
-                predicted_sales = parsed.get("predicted monthly average sales of the new store")
-                if predicted_sales:
-                    result["top1_prediction"] = float(predicted_sales)
-
-                # 提取推理过程
-                reasoning = parsed.get("reasoning for the monthly average sales of the new store", [])
-                if isinstance(reasoning, list):
-                    result["reasoning"] = " ".join(reasoning)
-                elif isinstance(reasoning, str):
-                    result["reasoning"] = reasoning
-                else:
-                    result["reasoning"] = ""
-
-                return result
-
-        except Exception as e:
-            print(f"解析LLM输出失败: {e}")
-            print(f"原始输出: {llm_text[:500]}")
-
-        return {}
+        """兼容入口：解析LLM输出。"""
+        result = parse_llm_output(llm_text)
+        if not result:
+            log_error(f"解析LLM输出失败，原始输出: {llm_text[:500]}")
+        return result
 
     def _save_prediction_result(self, result: PredictionResult, request_data: dict, satellite_image_path: str):
         """
@@ -376,95 +380,15 @@ class NewStorePredictionService:
             satellite_image_path: 卫星图路径
         """
         try:
-            # 创建results目录
-            results_dir = Path("results/task2_predictions")
-            results_dir.mkdir(parents=True, exist_ok=True)
-            
-            # 从扁平化数据重建结构化数据（直接使用request_data中的值）
-            characteristics = {
-                "population": request_data.get("population"),
-                "store_location": request_data.get("store_location"),
-                "store_type": request_data.get("store_type"),
-                "complex_facilities": request_data.get("complex_facilities"),
-                "parking": request_data.get("parking"),
-                "storefront_area": request_data.get("storefront_area"),
-                "rent": request_data.get("rent")
-            }
-            
-            # POI数据：request_data中的键是转换后的格式（带下划线）
-            poi_counts_raw = request_data.get("poi_counts", {})
-            poi_counts = {
-                "office": poi_counts_raw.get("office", 0),
-                "industrial_logistics": poi_counts_raw.get("industrial_logistics", 0),
-                "education_culture": poi_counts_raw.get("education_culture", 0),
-                "tourism": poi_counts_raw.get("tourism", 0),
-                "retail_dining": poi_counts_raw.get("retail_dining", 0)
-            }
-            
-            # 构建保存数据
-            save_data = {
-                "prediction_info": {
-                    "store_id": result.new_store_id,
-                    "prediction_time": datetime.now().isoformat(),
-                    "satellite_image": satellite_image_path
-                },
-                "input_data": {
-                    "location": {
-                        "latitude": request_data.get("lat"),
-                        "longitude": request_data.get("lon")
-                    },
-                    "characteristics": characteristics,
-                    "poi_counts": poi_counts
-                },
-                "prediction_results": {
-                    "top1_prediction": float(result.top1_prediction),
-                    "top2_avg": float(result.top2_avg),
-                    "top3_avg": float(result.top3_avg),
-                    "top4_avg": float(result.top4_avg),
-                    "top5_avg": float(result.top5_avg)
-                },
-                "similar_stores": [
-                    {
-                        "rank": i + 1,
-                        "store_id": store.store_id,
-                        "store_name": store.store_name,
-                        "similarity_score": float(store.similarity_score),
-                        "actual_avg_sales": float(store.avg_sales),
-                        "predicted_sales": float(store.predicted_sales) if store.predicted_sales else None,
-                        "location": {
-                            "store_location": store.store_location,
-                            "store_type": store.store_type,
-                            "population": store.population
-                        },
-                        "attributes": {
-                            "complex_facilities": store.complex_facilities,
-                            "parking": store.parking,
-                            "storefront_area": float(store.storefront_area) if store.storefront_area else None,
-                            "rent": float(store.rent) if store.rent else None
-                        },
-                        "poi_counts": {
-                            "office": store.poi_office,
-                            "industrial": store.poi_industrial,
-                            "education": store.poi_education,
-                            "retail": store.poi_retail,
-                            "tourism": store.poi_tourism
-                        }
-                    }
-                    for i, store in enumerate(result.similar_stores)
-                ],
-                "reasoning": result.reasoning
-            }
-            
-            # 保存到文件
-            output_file = results_dir / f"{result.new_store_id}.json"
-            with open(output_file, 'w', encoding='utf-8') as f:
-                json.dump(save_data, f, ensure_ascii=False, indent=2)
-            
-            print(f"\n✓ 预测结果已保存: {output_file}")
-            
+            output_file = save_prediction_result(
+                result=result,
+                request_data=request_data,
+                satellite_image_path=satellite_image_path,
+                results_dir=Path("results/task2_predictions"),
+            )
+            log_success(f"预测结果已保存: {output_file}")
         except Exception as e:
-            print(f"\n⚠️  保存预测结果失败: {e}")
+            log_error(f"保存预测结果失败: {e}")
             import traceback
             traceback.print_exc()
             # 不抛出异常，避免影响主流程
-

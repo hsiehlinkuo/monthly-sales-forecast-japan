@@ -18,16 +18,48 @@ LangGraph 图定义
 from typing import Literal
 from langgraph.graph import StateGraph, END
 
-from state import GraphState
-from nodes import (
-    check_and_prepare_data,
-    prepare_data,
-    load_month_data,
-    predict_initial,
-    predict_with_reflection,
-    reflect_on_prediction,
-    evaluate_results,
-)
+try:
+    from state import GraphState
+    from nodes import (
+        check_and_prepare_data,
+        prepare_data,
+        load_month_data,
+        predict_initial,
+        predict_with_reflection,
+        reflect_on_prediction,
+        evaluate_results,
+    )
+    from graph_components import (
+        build_phase_switch_update,
+        build_saved_initial_prediction_state,
+        describe_after_increment,
+        route_after_check_data,
+        route_after_increment,
+        route_after_predict,
+        route_should_continue_predicting,
+        route_should_continue_training,
+    )
+except ModuleNotFoundError:
+    from task1_monthly_prediction.state import GraphState
+    from task1_monthly_prediction.nodes import (
+        check_and_prepare_data,
+        prepare_data,
+        load_month_data,
+        predict_initial,
+        predict_with_reflection,
+        reflect_on_prediction,
+        evaluate_results,
+    )
+    from task1_monthly_prediction.graph_components import (
+        build_phase_switch_update,
+        build_saved_initial_prediction_state,
+        describe_after_increment,
+        route_after_check_data,
+        route_after_increment,
+        route_after_predict,
+        route_should_continue_predicting,
+        route_should_continue_training,
+    )
 
 
 def should_continue_training(state: GraphState) -> Literal["load_month", "switch_to_predict"]:
@@ -37,32 +69,14 @@ def should_continue_training(state: GraphState) -> Literal["load_month", "switch
     如果还有训练月份，继续加载下一个月份
     否则切换到预测阶段
     """
-    if state.get("error"):
-        return "switch_to_predict"  # 出错时跳过剩余训练
-    
-    current_index = state.get("current_month_index", 0)
-    train_months = state.get("train_months", [])
-    
-    if current_index < len(train_months):
-        return "load_month"
-    else:
-        return "switch_to_predict"
+    return route_should_continue_training(state)
 
 
 def should_continue_predicting(state: GraphState) -> Literal["load_month", "evaluate"]:
     """
     条件边：检查是否继续预测
     """
-    if state.get("error"):
-        return "evaluate"
-    
-    current_index = state.get("current_month_index", 0)
-    predict_months = state.get("predict_months", [])
-    
-    if current_index < len(predict_months):
-        return "load_month"
-    else:
-        return "evaluate"
+    return route_should_continue_predicting(state)
 
 
 def increment_month_index(state: GraphState) -> dict:
@@ -75,32 +89,12 @@ def switch_to_predict_phase(state: GraphState) -> dict:
     print(f"\n{'='*50}")
     print(f"[switch_phase] 切换到预测阶段")
     print(f"{'='*50}")
-    return {
-        "current_phase": "predict",
-        "current_month_index": 0,
-    }
+    return build_phase_switch_update()
 
 
 def save_initial_prediction(state: GraphState) -> dict:
     """辅助节点：保存初始预测结果（预测阶段）"""
-    prediction = state.get("current_prediction")
-    month_data = state.get("current_month_data")
-    
-    if not prediction or not month_data:
-        return {}
-    
-    result = {
-        "month": month_data["month"],
-        "next_month": prediction.get("next_month", month_data["month"]),
-        "predicted_level": prediction.get("predicted_level"),
-        "reasoning": prediction.get("reasoning", []),
-        "actual_level": month_data.get("actual_level"),
-    }
-    
-    updated = state.get("predict_results_initial", []).copy()
-    updated.append(result)
-    
-    return {"predict_results_initial": updated}
+    return build_saved_initial_prediction_state(state)
 
 
 def build_graph() -> StateGraph:
@@ -183,10 +177,10 @@ def build_graph() -> StateGraph:
     # 数据检查后的条件分支
     def after_check_data(state: GraphState) -> Literal["prepare_data", "evaluate"]:
         """数据检查后：如果有错误则直接评估（结束），否则继续准备数据"""
-        if state.get("error"):
+        route = route_after_check_data(state)
+        if route == "evaluate":
             print(f"[after_check_data] 数据检查失败，跳转到评估")
-            return "evaluate"
-        return "prepare_data"
+        return route
     
     workflow.add_conditional_edges(
         "check_data",
@@ -205,10 +199,7 @@ def build_graph() -> StateGraph:
     
     # 初始预测后的分支（根据阶段）
     def after_predict(state: GraphState) -> Literal["reflect", "save_initial_prediction"]:
-        if state.get("current_phase") == "train":
-            return "reflect"
-        else:
-            return "save_initial_prediction"
+        return route_after_predict(state)
     
     workflow.add_conditional_edges(
         "predict_initial",
@@ -228,25 +219,13 @@ def build_graph() -> StateGraph:
         current_index = state.get("current_month_index", 0)
         
         print(f"[after_increment] 阶段: {phase}, 索引: {current_index}")
-        
-        if phase == "train":
-            train_months = state.get("train_months", [])
-            print(f"[after_increment] 训练月份总数: {len(train_months)}")
-            if current_index < len(train_months):
-                print(f"[after_increment] 继续训练")
-                return "load_month"
-            else:
-                print(f"[after_increment] 训练完成，切换到预测")
-                return "switch_to_predict"
-        else:  # predict phase
-            predict_months = state.get("predict_months", [])
-            print(f"[after_increment] 预测月份总数: {len(predict_months)}")
-            if current_index < len(predict_months):
-                print(f"[after_increment] 继续预测")
-                return "load_month"
-            else:
-                print(f"[after_increment] 预测完成，开始评估")
-                return "evaluate"
+        total_months = len(state.get("train_months", [])) if phase == "train" else len(state.get("predict_months", []))
+        label = "训练月份总数" if phase == "train" else "预测月份总数"
+        print(f"[after_increment] {label}: {total_months}")
+
+        route = route_after_increment(state)
+        print(f"[after_increment] {describe_after_increment(phase, route, total_months)}")
+        return route
     
     workflow.add_conditional_edges(
         "increment_index",

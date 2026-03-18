@@ -15,6 +15,7 @@ import argparse
 from pathlib import Path
 from typing import List, Tuple, Optional
 import pandas as pd
+from parquet_utils import write_payload_parquet
 
 # 路径配置
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -83,6 +84,7 @@ def process_shop(shop_name: str, shop_id: str):
     """处理单个店铺"""
     output_dir = OUTPUT_ROOT / f"shop_{shop_id}" / "sales"
     output_dir.mkdir(parents=True, exist_ok=True)
+    parquet_path = output_dir / f"{shop_id}_sales.parquet"
     
     # 获取所有Excel文件
     pattern = str(RAW_SALES_DIR / "[0-9]*.xlsx")
@@ -142,6 +144,7 @@ def process_shop(shop_name: str, shop_id: str):
         monthly[-1]["menu_change"] = []
     
     # 写出JSON（最后一月不写）
+    parquet_rows = []
     for i in range(len(monthly) - 1):
         m = monthly[i]
         payload = {
@@ -153,6 +156,11 @@ def process_shop(shop_name: str, shop_id: str):
         out_path = output_dir / f"{shop_id}_{m['month']}.json"
         with open(out_path, "w", encoding="utf-8") as f:
             json.dump(payload, f, ensure_ascii=False, indent=2)
+        parquet_rows.append({"month": m["month"], "payload": payload})
+
+    parquet_ok = write_payload_parquet(parquet_rows, parquet_path, kind="sales")
+    if parquet_ok:
+        print(f"店铺 {shop_name} ({shop_id}): 已写入Parquet {parquet_path.name}")
     
     print(f"店铺 {shop_name} ({shop_id}): 生成 {len(monthly)-1} 个JSON文件")
 

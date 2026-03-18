@@ -1,200 +1,176 @@
-from fastapi import APIRouter, HTTPException, Query, BackgroundTasks
-from typing import List
-from datetime import datetime
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Query
+from typing import List, Union
+
+from api.schemas import (
+    BatchPredictionRequest,
+    Store,
+    Task1PredictNowResponse,
+    Task1PredictionLifecycleResponse,
+    Task1PredictionReportFrontend,
+    Task1RunCheckpointsResponse,
+    Task1RunCheckpointDetailResponse,
+    Task1RunEventsResponse,
+    Task1RunManifestResponse,
+    Task1RunProgressResponse,
+    Task1RunsDashboardResponse,
+    Task1RunsListResponse,
+    Task1RunsOverviewResponse,
+)
+from api.service_layer.task1_api_service import (
+    batch_prediction_payload,
+    get_task1_run_checkpoint_payload,
+    get_task1_runs_dashboard_payload,
+    get_task1_run_manifest_payload,
+    get_task1_run_progress_payload,
+    get_task1_runs_overview_payload,
+    get_prediction_or_start_payload,
+    get_prediction_status_payload,
+    get_store_payload,
+    list_task1_run_checkpoints_payload,
+    list_task1_run_events_payload,
+    list_task1_runs_payload,
+    list_stores_payload,
+    predict_now_payload,
+    schedule_prediction_generation,
+    search_stores_payload,
+)
 
 router = APIRouter()
 
 
-@router.get("/stores")
+@router.get("/stores", response_model=List[Store])
 async def list_stores():
     """获取所有店铺列表"""
-    from api.services import get_all_stores
-    return get_all_stores()
+    return list_stores_payload()
 
 
-@router.get("/stores/search")
+@router.get("/stores/search", response_model=List[Store])
 async def search_stores_endpoint(q: str = Query(..., min_length=1, description="搜索关键词")):
     """搜索店铺"""
-    from api.services import search_stores
-    return search_stores(q)
+    return search_stores_payload(q)
 
 
-@router.get("/stores/{store_id}")
+@router.get("/stores/{store_id}", response_model=Store)
 async def get_store(store_id: str):
     """根据店铺ID获取店铺信息"""
-    from api.services import get_store_by_id
-    store = get_store_by_id(store_id)
-    if not store:
-        raise HTTPException(status_code=404, detail=f"店铺 {store_id} 不存在")
-    return store
+    return get_store_payload(store_id)
 
 
-@router.get("/prediction/{store_id}")
-async def get_prediction(store_id: str):
+@router.get(
+    "/prediction/{store_id}",
+    response_model=Union[Task1PredictionReportFrontend, Task1PredictionLifecycleResponse],
+)
+async def get_prediction(store_id: str, background_tasks: BackgroundTasks):
     """
     获取店铺预测报告
-
-    - 如果报告已存在，直接返回
-    - 如果报告不存在，自动生成（可能需要几分钟）
-    - 如果正在生成中，返回状态信息
     """
     try:
-        from api.services import get_prediction_report
-        report = get_prediction_report(store_id)
-
-        if not report:
-            raise HTTPException(status_code=404, detail=f"店铺 {store_id} 的预测报告不存在且生成失败")
-
-        return report
+        return get_prediction_or_start_payload(store_id, background_tasks)
     except HTTPException:
         raise
-    except Exception as e:
-        import traceback
-        traceback.print_exc()
-        raise HTTPException(status_code=500, detail=f"获取预测报告失败: {str(e)}")
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"获取预测报告失败: {str(exc)}") from exc
 
 
-@router.post("/prediction/batch")
-async def batch_prediction(request: dict):
+@router.post("/prediction/batch", response_model=List[Task1PredictionReportFrontend])
+async def batch_prediction(request: BatchPredictionRequest):
     """
     批量获取预测报告
-
-    注意：如果某个店铺的报告不存在，会自动生成，可能需要较长时间
     """
-    from api.services import get_batch_predictions
-    store_ids = request.get("storeIds", [])
-    if not store_ids:
-        raise HTTPException(status_code=400, detail="storeIds 不能为空")
-    return get_batch_predictions(store_ids)
+    return batch_prediction_payload(request.storeIds)
 
 
-@router.post("/prediction/{store_id}/generate")
+@router.post("/prediction/{store_id}/generate", response_model=Task1PredictionLifecycleResponse)
 async def trigger_prediction_generation(store_id: str, background_tasks: BackgroundTasks):
     """
     触发预测报告生成（异步）
-
-    - 立即返回，后台生成报告
-    - 适用于需要主动触发生成的场景
     """
-    from api.services import generate_prediction_report_async, check_has_reflections, PREDICTIONS_ROOT
-
-    # 检查报告是否已存在
-    evaluation_path = PREDICTIONS_ROOT / f"{store_id}_evaluation.json"
-    annual_report_path = PREDICTIONS_ROOT / f"{store_id}_annual_report.json"
-
-    if evaluation_path.exists() or annual_report_path.exists():
-        return {
-            "message": "预测报告已存在",
-            "store_id": store_id,
-            "status": "exists"
-        }
-
-    # 检查是否有reflection文件
-    has_reflections = check_has_reflections(store_id)
-
-    # 后台生成 - 使用异步版本
-    async def generate_task():
-        await generate_prediction_report_async(store_id)
-    
-    background_tasks.add_task(generate_task)
-
-    return {
-        "message": "预测报告生成任务已启动，请稍后查询结果",
-        "store_id": store_id,
-        "status": "generating",
-        "has_reflections": has_reflections,
-        "estimated_time": "5-10分钟" if has_reflections else "10-15分钟"
-    }
+    return schedule_prediction_generation(store_id, background_tasks)
 
 
-@router.get("/prediction/{store_id}/status")
+@router.get("/prediction/{store_id}/status", response_model=Task1PredictionLifecycleResponse)
 async def check_prediction_status(store_id: str):
     """
     检查预测报告状态
-
-    返回：
-    - exists: 报告已存在
-    - generating: 正在生成中
-    - not_found: 报告不存在且未在生成
     """
-    from api.services import generating_reports, PREDICTIONS_ROOT
-
-    # 检查报告是否存在
-    evaluation_path = PREDICTIONS_ROOT / f"{store_id}_evaluation.json"
-    annual_report_path = PREDICTIONS_ROOT / f"{store_id}_annual_report.json"
-
-    if evaluation_path.exists() or annual_report_path.exists():
-        return {
-            "store_id": store_id,
-            "status": "exists",
-            "message": "预测报告已存在"
-        }
-
-    # 检查是否正在生成
-    if store_id in generating_reports:
-        start_time = generating_reports[store_id]
-        elapsed = (datetime.now() - start_time).total_seconds()
-        return {
-            "store_id": store_id,
-            "status": "generating",
-            "message": "预测报告正在生成中",
-            "elapsed_seconds": int(elapsed)
-        }
-
-    return {
-        "store_id": store_id,
-        "status": "not_found",
-        "message": "预测报告不存在"
-    }
+    return get_prediction_status_payload(store_id)
 
 
-@router.post("/prediction/{store_id}/predict-now")
+@router.post("/prediction/{store_id}/predict-now", response_model=Task1PredictNowResponse)
 async def predict_now(store_id: str, skip_train: bool = True):
     """
     实时预测 - 直接调用LangGraph工作流
-    
-    - 不保存到文件，直接返回预测结果
-    - 适用于需要即时预测的场景
-    - skip_train: 是否跳过训练阶段（默认True，使用已有反思记录）
-    
-    注意：此接口可能需要几分钟才能返回结果
     """
-    from api.services import TASK1_AVAILABLE
-    
-    if not TASK1_AVAILABLE:
-        raise HTTPException(
-            status_code=503,
-            detail="任务1模块不可用，请使用 /prediction/{store_id}/generate 接口"
-        )
-    
     try:
-        from api.services import run_prediction_async
-        
-        print(f"开始实时预测: 店铺 {store_id}")
-        
-        # 直接调用预测
-        evaluation = await run_prediction_async(
-            shop_id=store_id,
-            skip_train=skip_train
-        )
-        
-        if not evaluation:
-            raise HTTPException(
-                status_code=500,
-                detail=f"预测失败，请检查店铺ID {store_id} 是否正确"
-            )
-        
-        return {
-            "store_id": store_id,
-            "status": "success",
-            "message": "预测完成",
-            "evaluation": evaluation
-        }
-        
-    except Exception as e:
-        import traceback
-        traceback.print_exc()
-        raise HTTPException(
-            status_code=500,
-            detail=f"预测异常: {str(e)}"
-        )
+        return await predict_now_payload(store_id=store_id, skip_train=skip_train)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"预测异常: {str(exc)}") from exc
+
+
+@router.get("/runs", response_model=Task1RunsListResponse)
+async def list_task1_runs(
+    limit: int = Query(default=20, ge=1, le=200, description="返回数量限制"),
+    offset: int = Query(default=0, ge=0, description="偏移量"),
+    shop_id: str | None = Query(default=None, description="按店铺ID过滤"),
+):
+    """列出Task1运行记录（run_id）。"""
+    return list_task1_runs_payload(limit=limit, offset=offset, shop_id=shop_id)
+
+
+@router.get("/runs/overview", response_model=Task1RunsOverviewResponse)
+async def get_task1_runs_overview(
+    scan_limit: int = Query(default=100, ge=1, le=2000, description="扫描最近运行数量上限"),
+    shop_id: str | None = Query(default=None, description="按店铺ID过滤"),
+):
+    """获取Task1运行总览（状态计数/最近失败阶段/关键耗时）。"""
+    return get_task1_runs_overview_payload(scan_limit=scan_limit, shop_id=shop_id)
+
+
+@router.get("/runs/dashboard", response_model=Task1RunsDashboardResponse)
+async def get_task1_runs_dashboard(
+    scan_limit: int = Query(default=200, ge=1, le=5000, description="扫描最近运行数量上限"),
+    recent_limit: int = Query(default=20, ge=1, le=200, description="最近时间线与失败摘要数量上限"),
+    shop_id: str | None = Query(default=None, description="按店铺ID过滤"),
+):
+    """获取Task1单页看板数据（overview + timeline + failure_summary）。"""
+    return get_task1_runs_dashboard_payload(
+        scan_limit=scan_limit,
+        recent_limit=recent_limit,
+        shop_id=shop_id,
+    )
+
+
+@router.get("/runs/{run_id}/manifest", response_model=Task1RunManifestResponse)
+async def get_task1_run_manifest(run_id: str):
+    """获取指定run的manifest。"""
+    return get_task1_run_manifest_payload(run_id)
+
+
+@router.get("/runs/{run_id}/progress", response_model=Task1RunProgressResponse)
+async def get_task1_run_progress(run_id: str):
+    """获取指定run的阶段进度。"""
+    return get_task1_run_progress_payload(run_id)
+
+
+@router.get("/runs/{run_id}/events", response_model=Task1RunEventsResponse)
+async def list_task1_run_events(
+    run_id: str,
+    limit: int = Query(default=200, ge=1, le=2000, description="返回事件数量上限"),
+    offset: int = Query(default=0, ge=0, description="偏移量"),
+):
+    """获取指定run的结构化事件。"""
+    return list_task1_run_events_payload(run_id=run_id, limit=limit, offset=offset)
+
+
+@router.get("/runs/{run_id}/checkpoints", response_model=Task1RunCheckpointsResponse)
+async def list_task1_run_checkpoints(run_id: str):
+    """列出指定run的checkpoint文件。"""
+    return list_task1_run_checkpoints_payload(run_id)
+
+
+@router.get("/runs/{run_id}/checkpoints/{stage}", response_model=Task1RunCheckpointDetailResponse)
+async def get_task1_run_checkpoint(run_id: str, stage: str):
+    """读取指定run+stage的checkpoint内容。"""
+    return get_task1_run_checkpoint_payload(run_id=run_id, stage=stage)

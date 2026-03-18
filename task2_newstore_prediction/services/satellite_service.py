@@ -1,6 +1,8 @@
-import os
-import requests
 from pathlib import Path
+
+import requests
+
+from api.logger import log_info
 
 
 class SatelliteImageService:
@@ -27,24 +29,24 @@ class SatelliteImageService:
         Returns:
             图片保存路径
         """
-        print(f"    → 构建Mapbox API请求...")
+        log_info(f"    → 构建Mapbox API请求...")
         url = (
             f"https://api.mapbox.com/styles/v1/{self.style}/static/"
             f"{lon},{lat},{self.zoom}/{self.size}"
             f"?access_token={self.mapbox_token}"
         )
 
-        print(f"    → 发送HTTP请求到Mapbox...")
+        log_info(f"    → 发送HTTP请求到Mapbox...")
         response = requests.get(url, timeout=30)
         response.raise_for_status()
-        print(f"    → 收到响应，图片大小: {len(response.content) / 1024:.1f} KB")
+        log_info(f"    → 收到响应，图片大小: {len(response.content) / 1024:.1f} KB")
 
         # 保存图片
         image_dir = Path("images/new_store")
         image_dir.mkdir(parents=True, exist_ok=True)
 
         image_path = image_dir / f"{store_id}.png"
-        print(f"    → 保存图片到: {image_path}")
+        log_info(f"    → 保存图片到: {image_path}")
         with open(image_path, "wb") as f:
             f.write(response.content)
 

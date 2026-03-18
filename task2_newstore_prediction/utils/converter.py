@@ -32,6 +32,12 @@ POI Counts:
 - Retail & Dining (数字输入) → poi_counts.retail_dining
 """
 
+from api.mappers.task2_request_mapper import (
+    normalize_store_location,
+    normalize_store_type,
+    to_yes_no,
+)
+
 
 def convert_frontend_to_backend(frontend_data: dict) -> dict:
     """
@@ -83,81 +89,10 @@ def convert_frontend_to_backend(frontend_data: dict) -> dict:
     poi = frontend_data.get("poiCounts", {})
 
     # ============================================
-    # Store Location 映射
-    # ============================================
-    # 前端: Residential, Commercial, Suburban, Station Front
-    # 后端: 住宅, 商店街, 郊外, 駅前
-    location_map = {
-        # 英文（前端标准格式）
-        "Residential": "住宅",
-        "Commercial": "商店街",
-        "Suburban": "郊外",
-        "Station Front": "駅前",
-        # 日文（直接传入，向后兼容）
-        "住宅": "住宅",
-        "商店街": "商店街",
-        "郊外": "郊外",
-        "駅前": "駅前",
-        "オフイス": "オフイス"
-    }
-
-    # ============================================
-    # Store Type 映射
-    # ============================================
-    # 前端: Building, Roadside
-    # 后端: ビルイン, ロードサイド
-    type_map = {
-        # 英文（前端标准格式）
-        "Building": "ビルイン",
-        "Roadside": "ロードサイド",
-        # 日文（直接传入，向后兼容）
-        "ビルイン": "ビルイン",
-        "ロードサイド": "ロードサイド"
-    }
-
-    # ============================================
-    # Yes/No 映射
-    # ============================================
-    # 前端: Yes, No
-    # 后端: Yes, No（保持一致）
-    def parse_yes_no(value):
-        """
-        将前端的Yes/No转换为后端的Yes/No字符串
-        
-        支持的输入格式：
-        - 字符串: "Yes", "No", "yes", "no", "有", "无", "TRUE", "FALSE"
-        - 布尔值: True, False
-        - 数字: 1, 0
-        """
-        if isinstance(value, bool):
-            return "Yes" if value else "No"
-        
-        if isinstance(value, str):
-            # 标准格式
-            if value in ["Yes", "No"]:
-                return value
-            # 小写格式
-            if value.lower() == "yes":
-                return "Yes"
-            if value.lower() == "no":
-                return "No"
-            # 中文格式
-            if value in ["有", "TRUE", "true", "1"]:
-                return "Yes"
-            if value in ["无", "FALSE", "false", "0"]:
-                return "No"
-        
-        if isinstance(value, (int, float)):
-            return "Yes" if value else "No"
-        
-        # 默认返回No
-        return "No"
-
-    # ============================================
     # 提取并转换数据
     # ============================================
-    store_location = location_map.get(chars.get("storeLocation", ""), "郊外")
-    store_type = type_map.get(chars.get("storeType", ""), "ビルイン")
+    store_location = normalize_store_location(chars.get("storeLocation", "")) or "郊外"
+    store_type = normalize_store_type(chars.get("storeType", "")) or "Building"
 
     return {
         # 位置信息
@@ -168,8 +103,8 @@ def convert_frontend_to_backend(frontend_data: dict) -> dict:
         "population": int(chars.get("population", 0)),
         "store_location": store_location,
         "store_type": store_type,
-        "complex_facilities": parse_yes_no(chars.get("complexFacilities", "No")),
-        "parking": parse_yes_no(chars.get("parkingAvailable", "No")),
+        "complex_facilities": to_yes_no(chars.get("complexFacilities", "No")),
+        "parking": to_yes_no(chars.get("parkingAvailable", "No")),
         "storefront_area": float(chars.get("storefrontArea", 0)),
         "rent": float(chars.get("rent", 0)),
         
@@ -201,8 +136,8 @@ def validate_frontend_data(frontend_data: dict) -> tuple[bool, str]:
     chars = frontend_data["characteristics"]
     
     # 检查Store Location
-    valid_locations = ["Residential", "Commercial", "Suburban", "Station Front", 
-                      "住宅", "商店街", "郊外", "駅前", "オフイス"]
+    valid_locations = ["Residential", "Commercial", "Suburban", "Station Front", "Office",
+                      "住宅", "商店街", "郊外", "駅前", "オフイス", "オフィス"]
     if chars.get("storeLocation") not in valid_locations:
         return False, f"无效的Store Location: {chars.get('storeLocation')}"
     

@@ -11,23 +11,66 @@
 """
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 import pandas as pd
 
-sys.path.append(str(Path(__file__).parent.parent))
-
-from state import GraphState
-from config import (
-    PROJECT_ROOT, DATA_ROOT, RAW_SALES_DIR, TRAFFIC_CSV,
-    PROMOTION_CSV, SATELLITE_DIR, PROCESSED_DATA_DIR,
-    TRAIN_MONTHS, PREDICT_MONTHS, SHOPS_WITH_PROMOTION
-)
+try:
+    from state import GraphState
+    from config import (
+        PROJECT_ROOT, DATA_ROOT, RAW_SALES_DIR, TRAFFIC_CSV,
+        PROMOTION_CSV, SATELLITE_DIR, PROCESSED_DATA_DIR,
+        TRAIN_MONTHS, PREDICT_MONTHS, SHOPS_WITH_PROMOTION
+    )
+    from nodes.data_check_components import (
+        build_compare_report,
+        build_processed_entry,
+        compute_missing_months,
+        compute_needed_months,
+        extract_promotion_months,
+        extract_traffic_months,
+    )
+    from nodes.data_check_file_components import (
+        collect_months_from_stems,
+        extract_promotion_month_from_stem,
+        extract_sales_month_from_stem,
+    )
+    from nodes.data_check_sales_components import (
+        extract_positive_months_from_row,
+        find_shop_row_in_stats,
+    )
+except ModuleNotFoundError:
+    from task1_monthly_prediction.state import GraphState
+    from task1_monthly_prediction.config import (
+        PROJECT_ROOT, DATA_ROOT, RAW_SALES_DIR, TRAFFIC_CSV,
+        PROMOTION_CSV, SATELLITE_DIR, PROCESSED_DATA_DIR,
+        TRAIN_MONTHS, PREDICT_MONTHS, SHOPS_WITH_PROMOTION
+    )
+    from task1_monthly_prediction.nodes.data_check_components import (
+        build_compare_report,
+        build_processed_entry,
+        compute_missing_months,
+        compute_needed_months,
+        extract_promotion_months,
+        extract_traffic_months,
+    )
+    from task1_monthly_prediction.nodes.data_check_file_components import (
+        collect_months_from_stems,
+        extract_promotion_month_from_stem,
+        extract_sales_month_from_stem,
+    )
+    from task1_monthly_prediction.nodes.data_check_sales_components import (
+        extract_positive_months_from_row,
+        find_shop_row_in_stats,
+    )
 
 
 class DataChecker:
     """数据检查器"""
+    _traffic_df_cache: Optional[pd.DataFrame] = None
+    _shop_stats_df_cache: Optional[pd.DataFrame] = None
     
     def __init__(self, shop_name: str = None, shop_id: str = None):
         """
@@ -39,14 +82,37 @@ class DataChecker:
         """
         self.shop_name = shop_name
         self.shop_id = shop_id
+        self._raw_data_cache: Optional[Dict[str, any]] = None
         self._resolve_shop_info()
+
+    @classmethod
+    def _load_traffic_df(cls) -> pd.DataFrame:
+        """加载并缓存人流CSV，避免重复IO。"""
+        if cls._traffic_df_cache is not None:
+            return cls._traffic_df_cache
+
+        if not TRAFFIC_CSV.exists():
+            raise FileNotFoundError(f"人流数据CSV不存在: {TRAFFIC_CSV}")
+
+        cls._traffic_df_cache = pd.read_csv(TRAFFIC_CSV)
+        return cls._traffic_df_cache
+
+    @classmethod
+    def _load_shop_stats_df(cls) -> Optional[pd.DataFrame]:
+        """加载并缓存店铺销量统计Excel。"""
+        stats_file = DATA_ROOT / "raw" / "shop_sales_stats.xlsx"
+        if not stats_file.exists():
+            return None
+
+        if cls._shop_stats_df_cache is not None:
+            return cls._shop_stats_df_cache
+
+        cls._shop_stats_df_cache = pd.read_excel(stats_file, engine="openpyxl")
+        return cls._shop_stats_df_cache
     
     def _resolve_shop_info(self):
         """解析店铺信息（名称和ID互相转换）"""
-        if not TRAFFIC_CSV.exists():
-            raise FileNotFoundError(f"人流数据CSV不存在: {TRAFFIC_CSV}")
-        
-        df = pd.read_csv(TRAFFIC_CSV)
+        df = self._load_traffic_df()
         
         if self.shop_name and not self.shop_id:
             row = df[df["store_name"] == self.shop_name]
@@ -75,40 +141,31 @@ class DataChecker:
                 "satellite": {"available": bool, "path": str}
             }
         """
+        if self._raw_data_cache is not None:
+            return self._raw_data_cache
+
         result = {
             "sales": self._check_raw_sales(),
             "traffic": self._check_raw_traffic(),
             "promotion": self._check_raw_promotion(),
             "satellite": self._check_satellite(),
         }
+        self._raw_data_cache = result
         return result
     
     def _check_raw_sales(self) -> Dict:
         """检查原始销量数据 - 使用shop_sales_stats.xlsx快速检查"""
         # 优先使用shop_sales_stats.xlsx快速检查（包含所有店铺所有月份的汇总数据）
-        stats_file = DATA_ROOT / "raw" / "shop_sales_stats.xlsx"
-        if stats_file.exists():
+        if self._load_shop_stats_df() is not None:
             try:
-                df = pd.read_excel(stats_file, engine="openpyxl")
-                # 查找店铺（通过店铺名或店铺ID）
-                shop_row = None
-                if self.shop_name:
-                    shop_row = df[df["店舗名"] == self.shop_name]
-                if (shop_row is None or shop_row.empty) and self.shop_id:
-                    df["店舗コード"] = df["店舗コード"].astype(str).str.replace(".0", "", regex=False)
-                    shop_row = df[df["店舗コード"] == str(self.shop_id)]
-                
-                if shop_row is None or shop_row.empty:
+                df = self._load_shop_stats_df()
+                assert df is not None
+                shop_row = find_shop_row_in_stats(df, self.shop_name, self.shop_id)
+
+                if shop_row.empty:
                     return {"available": False, "months": [], "reason": "店铺不在统计表中"}
-                
-                # 获取有数据的月份（值>0的列）
-                available_months = []
-                for col in df.columns:
-                    if str(col).isdigit() and len(str(col)) == 6:  # 月份列如 202204
-                        val = shop_row[col].iloc[0]
-                        if pd.notna(val) and val > 0:
-                            available_months.append(str(col))
-                
+
+                available_months = extract_positive_months_from_row(shop_row.iloc[0], df.columns)
                 return {
                     "available": len(available_months) > 0,
                     "months": sorted(available_months),
@@ -142,21 +199,14 @@ class DataChecker:
     
     def _check_raw_traffic(self) -> Dict:
         """检查原始人流数据"""
-        if not TRAFFIC_CSV.exists():
-            return {"available": False, "months": [], "reason": "人流CSV不存在"}
-        
         try:
-            df = pd.read_csv(TRAFFIC_CSV)
+            df = self._load_traffic_df()
             shop_df = df[df["store_name"] == self.shop_name]
             
             if shop_df.empty:
                 return {"available": False, "months": [], "reason": "店铺无人流数据"}
             
-            # 获取有数据的月份
-            months = shop_df["year_month"].dropna().unique().tolist()
-            # 转换格式 2022-04 -> 202204
-            months = [m.replace("-", "") for m in months if isinstance(m, str)]
-            months = sorted(set(months))
+            months = extract_traffic_months(shop_df["year_month"].dropna().unique().tolist())
             
             return {
                 "available": len(months) > 0,
@@ -183,8 +233,7 @@ class DataChecker:
             
             # 获取有数据的月份
             if "month" in df.columns:
-                months = df["month"].dropna().unique().tolist()
-                months = [str(m) for m in months]
+                months = extract_promotion_months(df["month"].dropna().unique().tolist())
             else:
                 months = []
             
@@ -221,35 +270,41 @@ class DataChecker:
         sales_dir = shop_dir / "sales"
         promo_dir = shop_dir / "promotion"
         
-        # 检查销量JSON
+        # 检查销量数据（JSON + Parquet）
         sales_months = []
         if sales_dir.exists():
-            for f in sales_dir.glob(f"{self.shop_id}_*.json"):
-                # 330155_202204.json -> 202204
-                parts = f.stem.split("_")
-                if len(parts) >= 2:
-                    sales_months.append(parts[1])
+            sales_stems = [f.stem for f in sales_dir.glob(f"{self.shop_id}_*.json")]
+            sales_months = collect_months_from_stems(
+                sales_stems,
+                extractor=extract_sales_month_from_stem,
+            )
+            sales_parquet = sales_dir / f"{self.shop_id}_sales.parquet"
+            sales_parquet_exists = sales_parquet.exists()
+        else:
+            sales_parquet_exists = False
         
-        # 检查促销JSON
+        # 检查促销数据（JSON + Parquet）
         promo_months = []
         if promo_dir.exists():
-            for f in promo_dir.glob(f"{self.shop_id}_*_promotion.json"):
-                # 330155_202204_promotion.json -> 202204
-                parts = f.stem.split("_")
-                if len(parts) >= 2:
-                    promo_months.append(parts[1])
+            promo_stems = [f.stem for f in promo_dir.glob(f"{self.shop_id}_*_promotion.json")]
+            promo_months = collect_months_from_stems(
+                promo_stems,
+                extractor=extract_promotion_month_from_stem,
+            )
+            promo_parquet = promo_dir / f"{self.shop_id}_promotion.parquet"
+            promo_parquet_exists = promo_parquet.exists()
+        else:
+            promo_parquet_exists = False
         
         return {
-            "sales_json": {
-                "available": len(sales_months) > 0,
-                "months": sorted(sales_months),
-                "count": len(sales_months)
-            },
-            "promotion_json": {
-                "available": len(promo_months) > 0,
-                "months": sorted(promo_months),
-                "count": len(promo_months)
-            }
+            "sales_json": build_processed_entry(
+                months=sales_months,
+                parquet_exists=sales_parquet_exists,
+            ),
+            "promotion_json": build_processed_entry(
+                months=promo_months,
+                parquet_exists=promo_parquet_exists,
+            ),
         }
     
     def compare_and_report(self) -> Dict:
@@ -271,43 +326,25 @@ class DataChecker:
         raw = self.check_raw_data()
         processed = self.check_processed_data()
         
-        # 计算缺失的月份
-        all_months = TRAIN_MONTHS + PREDICT_MONTHS
-        
-        # 销量JSON缺失检查
-        raw_sales_months = set(raw["sales"]["months"])
-        processed_sales_months = set(processed["sales_json"]["months"])
-        needed_months = set(all_months) & raw_sales_months  # 需要的且原始数据有的
-        missing_sales = sorted(needed_months - processed_sales_months)
-        
-        # 促销JSON缺失检查（如果原始数据有促销）
-        missing_promo = []
-        if raw["promotion"]["available"]:
-            processed_promo_months = set(processed["promotion_json"]["months"])
-            missing_promo = sorted(needed_months - processed_promo_months)
-        
-        needs_generation = len(missing_sales) > 0
-        
-        # 生成建议
-        if not raw["sales"]["available"]:
-            recommendation = "错误: 原始销量数据中没有该店铺的数据"
-        elif needs_generation:
-            recommendation = f"需要生成 {len(missing_sales)} 个月份的销量JSON"
-        else:
-            recommendation = "数据完整，可以开始预测"
-        
-        return {
-            "shop_id": self.shop_id,
-            "shop_name": self.shop_name,
-            "raw": raw,
-            "processed": processed,
-            "missing": {
-                "sales_json": missing_sales,
-                "promotion_json": missing_promo
-            },
-            "needs_generation": needs_generation,
-            "recommendation": recommendation
-        }
+        needed_months = compute_needed_months(
+            train_months=TRAIN_MONTHS,
+            predict_months=PREDICT_MONTHS,
+            raw_sales_months=raw["sales"]["months"],
+        )
+        missing_sales, missing_promo = compute_missing_months(
+            needed_months=needed_months,
+            processed_sales_months=processed["sales_json"]["months"],
+            promotion_available=raw["promotion"]["available"],
+            processed_promotion_months=processed["promotion_json"]["months"],
+        )
+        return build_compare_report(
+            shop_id=self.shop_id,
+            shop_name=self.shop_name,
+            raw=raw,
+            processed=processed,
+            missing_sales=missing_sales,
+            missing_promo=missing_promo,
+        )
 
 
 def generate_sales_json(shop_name: str, shop_id: str, with_traffic: bool = True) -> bool:
@@ -370,16 +407,22 @@ def check_and_prepare_data(state: GraphState) -> dict:
     shop_name = state.get("shop_name")
     shop_id = state.get("shop_id")
     
+    total_start = time.perf_counter()
+
     try:
         # 1. 初始化检查器
+        t0 = time.perf_counter()
         checker = DataChecker(shop_name=shop_name, shop_id=shop_id)
+        t1 = time.perf_counter()
         shop_id = checker.shop_id
         shop_name = checker.shop_name
         
         print(f"[data_check] 店铺: {shop_name} ({shop_id})")
         
         # 2. 生成对比报告
+        t2 = time.perf_counter()
         report = checker.compare_and_report()
+        t3 = time.perf_counter()
         
         # 3. 打印报告
         print(f"\n[data_check] === 原始数据检查 ===")
@@ -408,13 +451,18 @@ def check_and_prepare_data(state: GraphState) -> dict:
             
             # 5. 自动生成数据
             print(f"\n[data_check] 开始自动生成数据...")
+            t4 = time.perf_counter()
             has_traffic = report['raw']['traffic']['available']
             success = generate_sales_json(shop_name, shop_id, with_traffic=has_traffic)
+            t5 = time.perf_counter()
             
             if success:
                 print(f"[data_check] 数据生成完成")
                 # 重新检查
+                t6 = time.perf_counter()
                 report = checker.compare_and_report()
+                t7 = time.perf_counter()
+                print(f"[data_check] 耗时统计: 解析店铺={(t1 - t0):.2f}s, 首次检查={(t3 - t2):.2f}s, 生成数据={(t5 - t4):.2f}s, 复查={(t7 - t6):.2f}s")
             else:
                 print(f"[data_check] 数据生成失败")
                 return {
@@ -424,9 +472,11 @@ def check_and_prepare_data(state: GraphState) -> dict:
                 }
         else:
             print(f"\n[data_check] 数据完整，无需生成")
+            print(f"[data_check] 耗时统计: 解析店铺={(t1 - t0):.2f}s, 数据检查={(t3 - t2):.2f}s")
         
         # 6. 返回结果
         print(f"\n[data_check] {report['recommendation']}")
+        print(f"[data_check] 总耗时: {time.perf_counter() - total_start:.2f}s")
         
         return {
             "shop_id": shop_id,

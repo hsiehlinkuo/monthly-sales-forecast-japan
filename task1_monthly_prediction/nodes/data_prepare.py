@@ -8,12 +8,12 @@
 3. 选择对应的Prompt类型
 4. 加载卫星图像
 """
-import sys
-from pathlib import Path
-sys.path.append(str(Path(__file__).parent.parent))
-
-from state import GraphState, ShopData
-from utils.data_loader import DataLoader
+try:
+    from state import GraphState, ShopData
+    from utils.data_loader import DataLoader
+except ModuleNotFoundError:
+    from task1_monthly_prediction.state import GraphState, ShopData
+    from task1_monthly_prediction.utils.data_loader import DataLoader
 
 
 def prepare_data(state: GraphState) -> dict:
@@ -56,12 +56,27 @@ def prepare_data(state: GraphState) -> dict:
         print(f"[prepare_data] 数据可用性: {availability}")
         
         # 3. 检测已有的JSON文件
-        sales_json_count = len(list(loader.sales_dir.glob("*.json"))) if loader.sales_dir.exists() else 0
-        promo_json_count = len(list(loader.promotion_dir.glob("*.json"))) if loader.promotion_dir.exists() else 0
+        # 优先复用data_check阶段的统计，避免重复遍历目录。
+        processed_report = data_report.get("processed", {}) if data_report else {}
+        sales_json_count = processed_report.get("sales_json", {}).get("count")
+        promo_json_count = processed_report.get("promotion_json", {}).get("count")
+        sales_parquet_exists = processed_report.get("sales_json", {}).get("parquet", False)
+        promo_parquet_exists = processed_report.get("promotion_json", {}).get("parquet", False)
+
+        if sales_json_count is None:
+            sales_json_count = len(list(loader.sales_dir.glob("*.json"))) if loader.sales_dir.exists() else 0
+        if promo_json_count is None:
+            promo_json_count = len(list(loader.promotion_dir.glob("*.json"))) if loader.promotion_dir.exists() else 0
+        if not sales_parquet_exists:
+            sales_parquet_exists = loader.sales_parquet_path.exists()
+        if not promo_parquet_exists:
+            promo_parquet_exists = loader.promotion_parquet_path.exists()
         print(f"[prepare_data] 已有销量JSON文件: {sales_json_count}个")
         print(f"[prepare_data] 已有促销JSON文件: {promo_json_count}个")
+        print(f"[prepare_data] 销量Parquet: {'✓' if sales_parquet_exists else '✗'}")
+        print(f"[prepare_data] 促销Parquet: {'✓' if promo_parquet_exists else '✗'}")
         
-        if sales_json_count == 0:
+        if sales_json_count == 0 and not sales_parquet_exists:
             print(f"[prepare_data] 警告: 未找到销量JSON文件")
             return {"error": f"未找到店铺 {shop_name} 的销量JSON文件"}
         

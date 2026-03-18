@@ -53,11 +53,11 @@ class StoreVector(BaseModel):
     store_id: str
     image_embedding: list[float]  # 512维
     poi_features: list[float]  # 10维
-    store_attributes: list[float]  # 5维
+    store_attributes: list[float]  # 9维
 
     @property
     def full_vector(self) -> list[float]:
-        """返回完整的527维向量"""
+        """返回完整的531维向量"""
         return self.image_embedding + self.poi_features + self.store_attributes
 
 
@@ -69,6 +69,8 @@ class SimilarStore(BaseModel):
     avg_sales: float
     satellite_image_path: str
     predicted_sales: Optional[float] = None  # LLM基于此店铺的预测值
+    latitude: Optional[float] = None
+    longitude: Optional[float] = None
     
     # 详细特征（从metadata获取，用于LLM prompt）
     population: Optional[int] = None

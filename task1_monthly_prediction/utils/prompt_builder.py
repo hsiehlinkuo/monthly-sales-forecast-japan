@@ -3,12 +3,28 @@
 Prompt构建工具
 """
 import json
-from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional
 
-import sys
-sys.path.append(str(Path(__file__).parent.parent))
-from config import PROMPT_ROOT
+try:
+    from config import PROMPT_ROOT
+    from utils.prompt_builder_components import (
+        build_prediction_input_text,
+        build_prediction_tail_text,
+        build_promotion_text,
+        build_reflection_records_text,
+        should_include_promotion,
+        should_include_satellite,
+    )
+except ModuleNotFoundError:
+    from task1_monthly_prediction.config import PROMPT_ROOT
+    from task1_monthly_prediction.utils.prompt_builder_components import (
+        build_prediction_input_text,
+        build_prediction_tail_text,
+        build_promotion_text,
+        build_reflection_records_text,
+        should_include_promotion,
+        should_include_satellite,
+    )
 
 
 class PromptBuilder:
@@ -53,6 +69,8 @@ class PromptBuilder:
     
     def build_prediction_messages(
         self,
+        shop_id: Optional[str],
+        shop_name: Optional[str],
         sales_data: Dict,
         trend: str,
         satellite_base64: Optional[str] = None,
@@ -73,20 +91,17 @@ class PromptBuilder:
         content.append({"type": "text", "text": self.template})
         
         # 2. 输入数据
-        input_text = f"""
-
-<Input Data>
-1. Store sales snapshot:
-```json
-{json.dumps(sales_data, ensure_ascii=False, indent=2)}
-```
-
-2. According to historical data, the sales volume next month is on an {trend_en} trend."""
+        input_text = build_prediction_input_text(
+            shop_id=shop_id,
+            shop_name=shop_name,
+            sales_data=sales_data,
+            trend_en=trend_en,
+        )
         
         content.append({"type": "text", "text": input_text})
         
         # 3. 卫星图像（如果有且需要）
-        if satellite_base64 and self.prompt_type in ["输入22", "输入32", "输入42", "输入52"]:
+        if should_include_satellite(self.prompt_type, satellite_base64):
             content.append({"type": "text", "text": "\n\n3. Store satellite map image:"})
             content.append({
                 "type": "image_url",
@@ -94,19 +109,14 @@ class PromptBuilder:
             })
         
         # 4. 促销数据（如果有且需要）
-        if promotion_data and self.prompt_type in ["输入32", "输入52"]:
-            promo_text = f"""
-
-4. Sales promotion data:
-```json
-{json.dumps(promotion_data, ensure_ascii=False, indent=2)}
-```"""
+        if should_include_promotion(self.prompt_type, promotion_data):
+            promo_text = build_promotion_text(promotion_data)
             content.append({"type": "text", "text": promo_text})
         
         # 5. 结束指令
         content.append({
             "type": "text",
-            "text": "\n</Input Data>\n\nPlease analyze and predict the sales level for the next month. Output your answer strictly in the specified JSON template format."
+            "text": build_prediction_tail_text()
         })
         
         return [{"role": "user", "content": content}]
@@ -202,6 +212,8 @@ Please record this successful prediction.
     
     def build_prediction_with_reflection_messages(
         self,
+        shop_id: Optional[str],
+        shop_name: Optional[str],
         sales_data: Dict,
         trend: str,
         reflections: List[Dict],
@@ -211,20 +223,11 @@ Please record this successful prediction.
         """构建带反思学习的预测消息"""
         # 先构建基础预测消息
         messages = self.build_prediction_messages(
-            sales_data, trend, satellite_base64, promotion_data
+            shop_id, shop_name, sales_data, trend, satellite_base64, promotion_data
         )
         
         # 在最后一条消息前插入反思记录
-        reflection_text = """
-
-<Historical Reflection Records for the Same Month>
-Please learn from these reflection records of the same calendar month from previous years:
-
-"""
-        for i, ref in enumerate(reflections, 1):
-            reflection_text += f"Record {i}:\n```json\n{json.dumps(ref, ensure_ascii=False, indent=2)}\n```\n\n"
-        
-        reflection_text += "Use the insights from these reflections to improve your prediction.\n</Historical Reflection Records>"
+        reflection_text = build_reflection_records_text(reflections)
         
         # 插入到用户消息内容中
         if isinstance(messages[0]["content"], list):
