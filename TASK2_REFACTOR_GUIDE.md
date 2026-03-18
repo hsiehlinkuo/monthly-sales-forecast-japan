@@ -110,3 +110,10 @@ All tests must pass before merging new changes.
 - Added release fallback switch:
   - `NEWSTORE_FORCE_MOCK_PREDICT=true` forces `/api/v1/newstore/predict` to return mock data
     without touching CLIP/FAISS/LLM heavy链路（用于发布应急降级）。
+- Added CLIP runtime hardening for real predict path:
+  - `TASK2_CLIP_ISOLATE_PROCESS=true` runs CLIP embedding in a child process
+    so worker-level crashes do not terminate the FastAPI process.
+  - `TASK2_CLIP_MAX_IMAGE_SIDE` bounds input image side length before embedding.
+  - `TASK2_CLIP_EMBED_TIMEOUT_SEC` sets embedding timeout.
+  - `TASK2_IMAGE_EMBED_FALLBACK_POLICY=zero` degrades to a zero image vector
+    when embedding fails, continuing retrieval with remaining structured features.

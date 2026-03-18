@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+import os
 from pathlib import Path
 from unittest.mock import patch
 
@@ -54,6 +55,16 @@ class _FakePoolerModel(_FakeTensorModel):
 
 class Task2ClipServiceTests(unittest.TestCase):
     def setUp(self):
+        self._env_patch = patch.dict(
+            os.environ,
+            {
+                "TASK2_CLIP_ISOLATE_PROCESS": "false",
+                "TASK2_CLIP_DEVICE": "cpu",
+            },
+            clear=False,
+        )
+        self._env_patch.start()
+        self.addCleanup(self._env_patch.stop)
         self.tmp_dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp_dir.cleanup)
 

@@ -7,6 +7,7 @@ from typing import Dict, List, Optional, Tuple
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import threading
+import numpy as np
 
 from api.logger import log_info, log_warning, log_error, log_success
 
@@ -123,11 +124,18 @@ class NewStorePredictionService:
         # 3. 生成图像embedding（CPU密集型，在线程池中执行）
         log_info("[3/7] 使用CLIP模型生成图像embedding...")
         log_info("  模型: openai/clip-vit-base-patch32")
-        image_embedding = await loop.run_in_executor(
-            _executor, self.clip_service.get_image_embedding, satellite_image_path
-        )
-        log_success("  ✓ 生成512维图像向量")
-        return image_embedding
+        try:
+            image_embedding = await loop.run_in_executor(
+                _executor, self.clip_service.get_image_embedding, satellite_image_path
+            )
+            log_success("  ✓ 生成512维图像向量")
+            return image_embedding
+        except Exception as exc:
+            policy = os.getenv("TASK2_IMAGE_EMBED_FALLBACK_POLICY", "zero").strip().lower()
+            if policy in {"zero", "zeros"}:
+                log_warning(f"  ⚠ 图像embedding失败，降级为零向量继续: {exc}")
+                return np.zeros(512, dtype=np.float32)
+            raise
 
     def _extract_query_features(self, request_data: dict) -> Tuple[List[float], List[float]]:
         # 4. 提取POI特征和店铺属性（轻量级，直接执行）

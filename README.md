@@ -41,6 +41,16 @@ METADATA_PATH=vector_db/store_metadata.csv
 # 发布应急开关（可选）
 # true 时 Task2 /predict 强制返回 mock 结果，不走重型链路
 NEWSTORE_FORCE_MOCK_PREDICT=false
+
+# Task2 图像embedding稳态配置（可选）
+# 进程隔离执行CLIP，避免底层推理崩溃影响API主进程
+TASK2_CLIP_ISOLATE_PROCESS=true
+# 图片长边压缩上限，降低大图内存抖动
+TASK2_CLIP_MAX_IMAGE_SIDE=1024
+# CLIP embedding超时（秒）
+TASK2_CLIP_EMBED_TIMEOUT_SEC=45
+# embedding失败策略：zero=降级为零向量继续；raise=直接报错
+TASK2_IMAGE_EMBED_FALLBACK_POLICY=zero
 ```
 
 ### 3. 启动API服务

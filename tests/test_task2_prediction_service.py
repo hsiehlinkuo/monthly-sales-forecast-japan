@@ -1,5 +1,6 @@
 import unittest
 from unittest.mock import patch
+import os
 
 import numpy as np
 
@@ -20,6 +21,11 @@ class _FakeSatelliteService:
 class _FakeClipService:
     def get_image_embedding(self, _path):
         return np.zeros(512, dtype=float)
+
+
+class _FailingClipService:
+    def get_image_embedding(self, _path):
+        raise RuntimeError("clip crashed")
 
 
 class _FakeFaissService:
@@ -145,6 +151,83 @@ class Task2PredictionServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNotNone(metrics)
         self.assertEqual(metrics["status"], "failed")
         self.assertEqual(metrics["failed_stage"], "faiss_search")
+
+    async def test_predict_fallbacks_to_zero_embedding_on_clip_failure(self):
+        svc = NewStorePredictionService.__new__(NewStorePredictionService)
+        svc.satellite_service = _FakeSatelliteService()
+        svc.clip_service = _FailingClipService()
+        similar_store = SimilarStore(
+            store_id="S2",
+            store_name="店铺2",
+            similarity_score=0.9,
+            avg_sales=900000.0,
+            satellite_image_path="/tmp/s2.jpg",
+        )
+        svc.faiss_service = _FakeFaissService([similar_store])
+        svc.llm_service = _FakeLlmService()
+        svc.image_weight = 0.75
+        svc.poi_weight = 1.35
+        svc.attr_weight = 1.25
+        svc.generate_store_id = lambda: "NS_TEST_003"
+        svc._save_prediction_result = lambda *_args, **_kwargs: None
+
+        request_data = {
+            "lat": 35.6,
+            "lon": 139.6,
+            "store_location": "商店街",
+            "poi_counts": {},
+            "store_type": "Building",
+            "complex_facilities": "Yes",
+            "parking": "No",
+            "storefront_area": 120,
+            "rent": 400000,
+            "population": 10000,
+        }
+
+        with patch.dict(os.environ, {"TASK2_IMAGE_EMBED_FALLBACK_POLICY": "zero"}, clear=False):
+            with patch("task2_newstore_prediction.services.prediction_service.asyncio.get_event_loop", return_value=_FakeLoop()):
+                result = await svc.predict(request_data)
+
+        self.assertEqual(result.new_store_id, "NS_TEST_003")
+        self.assertEqual(result.top1_prediction, 1200000.0)
+        metrics = svc.get_last_prediction_metrics()
+        self.assertIsNotNone(metrics)
+        self.assertEqual(metrics["status"], "succeeded")
+
+    async def test_predict_raises_on_clip_failure_when_policy_is_raise(self):
+        svc = NewStorePredictionService.__new__(NewStorePredictionService)
+        svc.satellite_service = _FakeSatelliteService()
+        svc.clip_service = _FailingClipService()
+        svc.faiss_service = _FakeFaissService([])
+        svc.llm_service = _FakeLlmService()
+        svc.image_weight = 0.75
+        svc.poi_weight = 1.35
+        svc.attr_weight = 1.25
+        svc.generate_store_id = lambda: "NS_TEST_004"
+        svc._save_prediction_result = lambda *_args, **_kwargs: None
+
+        request_data = {
+            "lat": 35.6,
+            "lon": 139.6,
+            "store_location": "商店街",
+            "poi_counts": {},
+            "store_type": "Building",
+            "complex_facilities": "Yes",
+            "parking": "No",
+            "storefront_area": 120,
+            "rent": 400000,
+            "population": 10000,
+        }
+
+        with patch.dict(os.environ, {"TASK2_IMAGE_EMBED_FALLBACK_POLICY": "raise"}, clear=False):
+            with patch("task2_newstore_prediction.services.prediction_service.asyncio.get_event_loop", return_value=_FakeLoop()):
+                with self.assertRaises(RuntimeError):
+                    await svc.predict(request_data)
+
+        metrics = svc.get_last_prediction_metrics()
+        self.assertIsNotNone(metrics)
+        self.assertEqual(metrics["status"], "failed")
+        self.assertEqual(metrics["failed_stage"], "image_embedding")
 
 
 if __name__ == "__main__":
