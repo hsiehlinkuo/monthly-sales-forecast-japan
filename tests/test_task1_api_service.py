@@ -315,6 +315,61 @@ class Task1ApiServiceTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(payload["timeline"][0]["run_id"], "task1_dash")
             self.assertEqual(payload["failure_summary"][0]["failed_stage"], "train_predict")
 
+    def test_get_prediction_process_payload_aggregates(self):
+        bg = _FakeBackgroundTasks()
+        with patch.object(
+            svc,
+            "get_prediction_or_start_payload",
+            return_value={
+                "storeId": "330155",
+                "storeName": "蒲田店",
+                "errorMetrics": {"mae": 0.0, "mape": 0.0, "wmape": 0.0},
+                "monthlyData": [],
+                "generatedAt": "2026-03-18T00:00:00",
+                "status": "generating",
+                "isPlaceholder": True,
+            },
+        ), patch.object(
+            svc,
+            "get_prediction_status_payload",
+            return_value={"store_id": "330155", "status": "generating", "message": "预测中"},
+        ), patch.object(
+            svc,
+            "list_task1_runs_payload",
+            return_value={
+                "total": 1,
+                "limit": 1,
+                "offset": 0,
+                "runs": [
+                    {
+                        "run_id": "task1_x",
+                        "status": "running",
+                        "created_at": "2026-03-18T10:00:00",
+                        "updated_at": "2026-03-18T10:01:00",
+                        "mode": "parallel",
+                    }
+                ],
+            },
+        ), patch.object(
+            svc,
+            "get_task1_run_progress_payload",
+            return_value={"run_id": "task1_x", "updated_at": "2026-03-18T10:01:00", "stages": {}},
+        ), patch.object(
+            svc,
+            "list_task1_run_events_payload",
+            return_value={"run_id": "task1_x", "total": 1, "limit": 200, "offset": 0, "events": []},
+        ), patch.object(
+            svc,
+            "list_task1_run_checkpoints_payload",
+            return_value={"run_id": "task1_x", "count": 0, "checkpoints": []},
+        ):
+            payload = svc.get_prediction_process_payload("330155", bg)
+
+        self.assertEqual(payload["store_id"], "330155")
+        self.assertEqual(payload["lifecycle"]["status"], "generating")
+        self.assertEqual(payload["latest_run"]["run_id"], "task1_x")
+        self.assertEqual(payload["poll_after_seconds"], 3)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -102,6 +102,40 @@ class Task1MonthlyRouterTests(unittest.TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp.json()["status"], "success")
 
+    def test_get_prediction_process_delegates(self):
+        with patch(
+            "api.routers.task1_monthly.get_prediction_process_payload",
+            return_value={
+                "store_id": "330155",
+                "lifecycle": {"store_id": "330155", "status": "generating", "message": "预测中"},
+                "report": {
+                    "storeId": "330155",
+                    "storeName": "蒲田店",
+                    "errorMetrics": {"mae": 0.0, "mape": 0.0, "wmape": 0.0},
+                    "monthlyData": [],
+                    "generatedAt": "2026-03-18T00:00:00",
+                    "status": "generating",
+                    "isPlaceholder": True,
+                },
+                "latest_run": {
+                    "run_id": "task1_x",
+                    "status": "running",
+                    "created_at": "2026-03-18T10:00:00",
+                    "updated_at": "2026-03-18T10:01:00",
+                    "mode": "parallel",
+                },
+                "progress": {"run_id": "task1_x", "stages": {}},
+                "events": {"run_id": "task1_x", "total": 0, "limit": 200, "offset": 0, "events": []},
+                "checkpoints": {"run_id": "task1_x", "count": 0, "checkpoints": []},
+                "poll_after_seconds": 3,
+            },
+        ):
+            resp = self.client.get("/api/v1/monthly/prediction/330155/process")
+        self.assertEqual(resp.status_code, 200)
+        payload = resp.json()
+        self.assertEqual(payload["store_id"], "330155")
+        self.assertEqual(payload["lifecycle"]["status"], "generating")
+
     def test_list_runs_delegates(self):
         with patch(
             "api.routers.task1_monthly.list_task1_runs_payload",

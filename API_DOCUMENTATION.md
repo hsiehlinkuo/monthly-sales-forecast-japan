@@ -78,6 +78,7 @@
 | Task1 | POST | `/api/v1/monthly/prediction/batch` |
 | Task1 | POST | `/api/v1/monthly/prediction/{store_id}/generate` |
 | Task1 | GET | `/api/v1/monthly/prediction/{store_id}/status` |
+| Task1 | GET | `/api/v1/monthly/prediction/{store_id}/process` |
 | Task1 | POST | `/api/v1/monthly/prediction/{store_id}/predict-now` |
 | Task1 | GET | `/api/v1/monthly/runs` |
 | Task1 | GET | `/api/v1/monthly/runs/overview` |
@@ -301,7 +302,37 @@
 | generating | 正在后台生成 |
 | not_found | 当前既无报告也无在途任务 |
 
-### 4.8 实时预测（同步执行）
+### 4.8 预测过程聚合（单接口）
+
+- 方法：`GET`
+- 路径：`/api/v1/monthly/prediction/{store_id}/process`
+- Path 参数：
+  - `store_id`：店铺ID
+- Query 参数：
+  - `auto_start`（可选，默认 `true`）：若报告不存在，是否自动触发后台生成
+  - `events_limit`（可选，默认 `200`，范围 `1..2000`）
+  - `events_offset`（可选，默认 `0`，`>=0`）
+
+#### 响应字段
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| store_id | string | 店铺ID |
+| lifecycle | object | 生命周期状态（同 `/status`） |
+| report | object \| null | 预测报告（生成中可能是占位报告） |
+| latest_run | object \| null | 最近一次运行摘要（run_id、status、mode、时间） |
+| progress | object \| null | 最近运行阶段进度 |
+| events | object \| null | 最近运行事件列表 |
+| checkpoints | object \| null | 最近运行checkpoint列表 |
+| poll_after_seconds | number | 建议前端轮询间隔（秒） |
+
+#### 使用建议
+
+- 前端只需轮询本接口即可驱动“生成中/完成/失败排查”全流程页面。
+- 当 `lifecycle.status=generating` 时，按 `poll_after_seconds` 继续轮询。
+- 当 `lifecycle.status=exists` 且 `report` 非空时，切换为最终报告展示。
+
+### 4.9 实时预测（同步执行）
 
 - 方法：`POST`
 - 路径：`/api/v1/monthly/prediction/{store_id}/predict-now`
@@ -330,7 +361,7 @@
 - `503`：任务1模块不可用（提示改走 `/generate` 异步接口）
 - `500`：预测失败或异常
 
-### 4.9 运行列表
+### 4.10 运行列表
 
 - 方法：`GET`
 - 路径：`/api/v1/monthly/runs`
@@ -357,7 +388,7 @@
 | runs[].stage_count | number | 阶段总数 |
 | runs[].completed_stage_count | number | 已完成阶段数 |
 
-### 4.10 运行总览
+### 4.11 运行总览
 
 - 方法：`GET`
 - 路径：`/api/v1/monthly/runs/overview`
@@ -379,7 +410,7 @@
 | key_stage_metrics | 阶段耗时统计（samples/avg_sec/p95_sec/max_sec） |
 | active_prediction_jobs | 当前后台生成中的店铺与已耗时 |
 
-### 4.11 运行看板
+### 4.12 运行看板
 
 - 方法：`GET`
 - 路径：`/api/v1/monthly/runs/dashboard`
@@ -392,19 +423,19 @@
 
 - 返回 `overview + timeline + failure_summary`，适合前端单页治理面板。
 
-### 4.12 运行 Manifest
+### 4.13 运行 Manifest
 
 - 方法：`GET`
 - 路径：`/api/v1/monthly/runs/{run_id}/manifest`
 - 说明：返回指定 run 的 `manifest.json` 原始内容（结构允许扩展字段）。
 
-### 4.13 运行 Progress
+### 4.14 运行 Progress
 
 - 方法：`GET`
 - 路径：`/api/v1/monthly/runs/{run_id}/progress`
 - 说明：返回指定 run 的 `progress.json` 原始内容（含阶段状态、耗时、错误等）。
 
-### 4.14 运行 Events
+### 4.15 运行 Events
 
 - 方法：`GET`
 - 路径：`/api/v1/monthly/runs/{run_id}/events`
@@ -417,13 +448,13 @@
 - 读取并分页 `events.jsonl`。
 - 若事件文件不存在，返回空列表，不报错。
 
-### 4.15 运行 Checkpoints 列表
+### 4.16 运行 Checkpoints 列表
 
 - 方法：`GET`
 - 路径：`/api/v1/monthly/runs/{run_id}/checkpoints`
 - 说明：返回阶段快照文件列表（`stage/file/size_bytes/updated_at`）。
 
-### 4.16 运行 Checkpoint 明细
+### 4.17 运行 Checkpoint 明细
 
 - 方法：`GET`
 - 路径：`/api/v1/monthly/runs/{run_id}/checkpoints/{stage}`
@@ -508,6 +539,15 @@
 | similar_stores[].longitude | number | 经度 |
 | similar_stores[].avg_sales | number \| null | 参考基线销量 |
 | similar_stores[].predicted_sales | number \| null | 该参考店铺对应预测值 |
+| similar_stores[].rank | number \| null | 参考店铺排名（后端直出） |
+| similar_stores[].baseline | number \| null | Baseline列（后端直出） |
+| similar_stores[].prediction | number \| null | Prediction列（后端直出） |
+| similar_stores[].cumulative_avg | number \| null | Cumulative Avg列（后端直出） |
+| similar_stores[].cumulative_error | number \| null | Cumulative Error %列（后端直出） |
+| similar_stores[].cumulative_error_pct | number \| null | Cumulative Error %别名（后端直出） |
+| similar_stores[].baseline_sales | number \| null | Baseline列别名（后端直出） |
+| similar_stores[].prediction_sales | number \| null | Prediction列别名（后端直出） |
+| similar_stores[].cumulative_average | number \| null | Cumulative Avg列别名（后端直出） |
 
 #### 成功响应示例
 
@@ -708,6 +748,11 @@
 - `similar_stores[].predicted_sales`
 - `similar_stores[].latitude`
 - `similar_stores[].longitude`
+- `similar_stores[].rank`
+- `similar_stores[].baseline` / `similar_stores[].baseline_sales`
+- `similar_stores[].prediction` / `similar_stores[].prediction_sales`
+- `similar_stores[].cumulative_avg` / `similar_stores[].cumulative_average`
+- `similar_stores[].cumulative_error` / `similar_stores[].cumulative_error_pct`
 
 ### 6.3 422 错误体格式不同
 

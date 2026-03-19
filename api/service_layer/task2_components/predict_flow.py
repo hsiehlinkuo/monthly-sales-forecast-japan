@@ -31,6 +31,37 @@ def _optional_float(value):
         return None
 
 
+def _enrich_reference_store_rows(similar_stores: list[SimilarStoreAPI]) -> list[SimilarStoreAPI]:
+    """
+    为前端报告表直接补齐列值：
+    - rank
+    - baseline / prediction / cumulative_avg
+    同时补齐 *_sales / cumulative_average 别名，减少前端字段适配工作量。
+    """
+    running_sum = 0.0
+    for idx, store in enumerate(similar_stores, start=1):
+        baseline = _safe_float(getattr(store, "avg_sales", None), 0.0)
+        pred_raw = getattr(store, "predicted_sales", None)
+        prediction = _safe_float(pred_raw, baseline) if pred_raw is not None else baseline
+        running_sum += prediction
+        cumulative_avg = running_sum / idx
+        if cumulative_avg == 0:
+            cumulative_error = 0.0
+        else:
+            cumulative_error = min(abs((prediction - cumulative_avg) / cumulative_avg) * 100.0, 35.0)
+
+        store.rank = idx
+        store.baseline = baseline
+        store.prediction = prediction
+        store.cumulative_avg = cumulative_avg
+        store.cumulative_error = cumulative_error
+        store.cumulative_error_pct = cumulative_error
+        store.baseline_sales = baseline
+        store.prediction_sales = prediction
+        store.cumulative_average = cumulative_avg
+    return similar_stores
+
+
 def _compute_top_averages(values: list[float]) -> tuple[float, float, float, float, float]:
     if not values:
         return (0.0, 0.0, 0.0, 0.0, 0.0)
@@ -85,6 +116,7 @@ def _build_prediction_from_candidates(candidates: list[dict]) -> NewStorePredict
         )
 
     top1, top2, top3, top4, top5 = _compute_top_averages(predicted_values)
+    similar_stores = _enrich_reference_store_rows(similar_stores)
     return NewStorePredictionAPIResponse(
         similar_stores=similar_stores,
         top1_prediction=top1,
@@ -180,6 +212,7 @@ def generate_mock_prediction() -> NewStorePredictionAPIResponse:
             )
         )
 
+    similar_stores = _enrich_reference_store_rows(similar_stores)
     return NewStorePredictionAPIResponse(
         similar_stores=similar_stores,
         top1_prediction=top1,
@@ -216,6 +249,7 @@ def _to_prediction_api_response(result) -> NewStorePredictionAPIResponse:
     top4 = _safe_float(getattr(result, "top4_avg", top3), top3)
     top5 = _safe_float(getattr(result, "top5_avg", top4), top4)
 
+    similar_stores = _enrich_reference_store_rows(similar_stores)
     return NewStorePredictionAPIResponse(
         similar_stores=similar_stores,
         top1_prediction=top1,

@@ -29,6 +29,8 @@ from .task1 import (
     Task1RunTimelineItem,
     Task1FailureSummaryItem,
     Task1RunsDashboardResponse,
+    Task1PredictionProcessRun,
+    Task1PredictionProcessResponse,
 )
 from .task2 import (
     Characteristics,
@@ -85,6 +87,8 @@ __all__ = [
     "Task1RunTimelineItem",
     "Task1FailureSummaryItem",
     "Task1RunsDashboardResponse",
+    "Task1PredictionProcessRun",
+    "Task1PredictionProcessResponse",
     "Characteristics",
     "PoiCounts",
     "SimilarStore",

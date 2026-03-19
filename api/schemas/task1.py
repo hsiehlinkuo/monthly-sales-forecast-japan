@@ -345,3 +345,29 @@ class Task1RunsDashboardResponse(BaseModel):
     overview: Task1RunsOverviewResponse = Field(..., description="总览数据")
     timeline: List[Task1RunTimelineItem] = Field(default_factory=list, description="最近运行时间线")
     failure_summary: List[Task1FailureSummaryItem] = Field(default_factory=list, description="失败摘要")
+
+
+class Task1PredictionProcessRun(BaseModel):
+    """Task1过程视图中的最近运行信息"""
+
+    run_id: str = Field(..., description="运行ID")
+    status: str = Field(..., description="运行状态")
+    created_at: Optional[str] = Field(None, description="创建时间")
+    updated_at: Optional[str] = Field(None, description="更新时间")
+    mode: Optional[str] = Field(None, description="运行模式")
+
+
+class Task1PredictionProcessResponse(BaseModel):
+    """Task1单接口过程聚合响应"""
+
+    store_id: str = Field(..., description="店铺ID")
+    lifecycle: Task1PredictionLifecycleResponse = Field(..., description="报告生命周期状态")
+    report: Optional[Task1PredictionReportFrontend] = Field(
+        None,
+        description="预测报告（生成中可能为占位报告）",
+    )
+    latest_run: Optional[Task1PredictionProcessRun] = Field(None, description="最近一次运行信息")
+    progress: Optional[Task1RunProgressResponse] = Field(None, description="最近运行进度")
+    events: Optional[Task1RunEventsResponse] = Field(None, description="最近运行事件")
+    checkpoints: Optional[Task1RunCheckpointsResponse] = Field(None, description="最近运行checkpoint")
+    poll_after_seconds: int = Field(3, ge=1, description="建议轮询间隔（秒）")

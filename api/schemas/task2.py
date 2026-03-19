@@ -113,6 +113,15 @@ class SimilarStoreAPI(BaseModel):
     longitude: float = Field(default=0.0, description="经度")
     avg_sales: Optional[float] = Field(None, description="店铺基线销量（兼容前端报告页）")
     predicted_sales: Optional[float] = Field(None, description="基于该参考店铺的预测值（兼容字段）")
+    rank: Optional[int] = Field(None, description="参考店铺排名（1-based）")
+    baseline: Optional[float] = Field(None, description="Baseline列（后端直出）")
+    prediction: Optional[float] = Field(None, description="Prediction列（后端直出）")
+    cumulative_avg: Optional[float] = Field(None, description="Cumulative Avg列（后端直出）")
+    cumulative_error: Optional[float] = Field(None, description="Cumulative Error %列（后端直出）")
+    cumulative_error_pct: Optional[float] = Field(None, description="Cumulative Error %别名（后端直出）")
+    baseline_sales: Optional[float] = Field(None, description="Baseline列别名（后端直出）")
+    prediction_sales: Optional[float] = Field(None, description="Prediction列别名（后端直出）")
+    cumulative_average: Optional[float] = Field(None, description="Cumulative Avg列别名（后端直出）")
 
 
 class NewStorePredictionAPIResponse(BaseModel):

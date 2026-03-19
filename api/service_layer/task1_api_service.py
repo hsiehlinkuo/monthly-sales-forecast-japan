@@ -304,6 +304,74 @@ def get_prediction_status_payload(store_id: str):
     }
 
 
+def get_prediction_process_payload(
+    store_id: str,
+    background_tasks: BackgroundTasks,
+    *,
+    auto_start: bool = True,
+    events_limit: int = 200,
+    events_offset: int = 0,
+):
+    if events_limit < 1:
+        raise HTTPException(status_code=400, detail="events_limit 必须 >= 1")
+    if events_offset < 0:
+        raise HTTPException(status_code=400, detail="events_offset 必须 >= 0")
+
+    report = None
+    if auto_start:
+        report = get_prediction_or_start_payload(store_id, background_tasks)
+    else:
+        report = get_prediction_report(store_id)
+
+    lifecycle = get_prediction_status_payload(store_id)
+    if report is None and lifecycle.get("status") == "exists":
+        report = get_prediction_report(store_id)
+
+    latest_run = None
+    progress = None
+    events = None
+    checkpoints = None
+
+    runs_payload = list_task1_runs_payload(limit=1, offset=0, shop_id=store_id)
+    runs = runs_payload.get("runs", [])
+    if runs:
+        row = runs[0]
+        run_id = row.get("run_id")
+        if run_id:
+            latest_run = {
+                "run_id": run_id,
+                "status": row.get("status", "unknown"),
+                "created_at": row.get("created_at"),
+                "updated_at": row.get("updated_at"),
+                "mode": row.get("mode"),
+            }
+            try:
+                progress = get_task1_run_progress_payload(run_id)
+            except HTTPException as exc:
+                if exc.status_code != 404:
+                    raise
+            events = list_task1_run_events_payload(
+                run_id=run_id,
+                limit=events_limit,
+                offset=events_offset,
+            )
+            checkpoints = list_task1_run_checkpoints_payload(run_id)
+
+    lifecycle_status = str(lifecycle.get("status", "unknown"))
+    poll_after_seconds = 3 if lifecycle_status == "generating" else 30
+
+    return {
+        "store_id": store_id,
+        "lifecycle": lifecycle,
+        "report": report,
+        "latest_run": latest_run,
+        "progress": progress,
+        "events": events,
+        "checkpoints": checkpoints,
+        "poll_after_seconds": poll_after_seconds,
+    }
+
+
 def list_task1_runs_payload(limit: int = 20, offset: int = 0, shop_id: str | None = None):
     if limit < 1:
         raise HTTPException(status_code=400, detail="limit 必须 >= 1")

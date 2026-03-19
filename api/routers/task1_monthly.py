@@ -5,6 +5,7 @@ from api.schemas import (
     BatchPredictionRequest,
     Store,
     Task1PredictNowResponse,
+    Task1PredictionProcessResponse,
     Task1PredictionLifecycleResponse,
     Task1PredictionReportFrontend,
     Task1RunCheckpointsResponse,
@@ -24,6 +25,7 @@ from api.service_layer.task1_api_service import (
     get_task1_run_progress_payload,
     get_task1_runs_overview_payload,
     get_prediction_or_start_payload,
+    get_prediction_process_payload,
     get_prediction_status_payload,
     get_store_payload,
     list_task1_run_checkpoints_payload,
@@ -107,6 +109,26 @@ async def predict_now(store_id: str, skip_train: bool = True):
         raise
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"预测异常: {str(exc)}") from exc
+
+
+@router.get("/prediction/{store_id}/process", response_model=Task1PredictionProcessResponse)
+async def get_prediction_process(
+    store_id: str,
+    background_tasks: BackgroundTasks,
+    auto_start: bool = Query(default=True, description="报告不存在时是否自动触发后台生成"),
+    events_limit: int = Query(default=200, ge=1, le=2000, description="事件返回上限"),
+    events_offset: int = Query(default=0, ge=0, description="事件偏移量"),
+):
+    """
+    获取店铺预测过程聚合信息（单接口）
+    """
+    return get_prediction_process_payload(
+        store_id=store_id,
+        background_tasks=background_tasks,
+        auto_start=auto_start,
+        events_limit=events_limit,
+        events_offset=events_offset,
+    )
 
 
 @router.get("/runs", response_model=Task1RunsListResponse)

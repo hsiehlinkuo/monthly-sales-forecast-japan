@@ -26,7 +26,7 @@ set +a
 # 检查关键环境变量
 echo ""
 echo "1. 检查环境变量..."
-required_vars=("MAPBOX_TOKEN" "OPENAI_API_KEY")
+required_vars=("MAPBOX_TOKEN" "OPENAI_API_KEY" "OPENAI_BASE_URL" "OPENAI_MODEL")
 missing_vars=()
 
 for var in "${required_vars[@]}"; do
