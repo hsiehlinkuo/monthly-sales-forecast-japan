@@ -75,11 +75,11 @@ async def get_prediction(store_id: str, background_tasks: BackgroundTasks):
 
 
 @router.post("/prediction/batch", response_model=List[Task1PredictionReportFrontend])
-async def batch_prediction(request: BatchPredictionRequest):
+async def batch_prediction(request: BatchPredictionRequest, background_tasks: BackgroundTasks):
     """
     批量获取预测报告
     """
-    return batch_prediction_payload(request.storeIds)
+    return batch_prediction_payload(request.storeIds, background_tasks)
 
 
 @router.post("/prediction/{store_id}/generate", response_model=Task1PredictionLifecycleResponse)
@@ -99,12 +99,16 @@ async def check_prediction_status(store_id: str):
 
 
 @router.post("/prediction/{store_id}/predict-now", response_model=Task1PredictNowResponse)
-async def predict_now(store_id: str, skip_train: bool = True):
+async def predict_now(store_id: str, background_tasks: BackgroundTasks, skip_train: bool = True):
     """
     实时预测 - 直接调用LangGraph工作流
     """
     try:
-        return await predict_now_payload(store_id=store_id, skip_train=skip_train)
+        return await predict_now_payload(
+            store_id=store_id,
+            skip_train=skip_train,
+            background_tasks=background_tasks,
+        )
     except HTTPException:
         raise
     except Exception as exc:

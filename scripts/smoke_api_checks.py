@@ -146,11 +146,6 @@ def parse_args() -> argparse.Namespace:
         help="任务1检查使用的店铺ID（默认: 330155）",
     )
     parser.add_argument(
-        "--location",
-        default="商业",
-        help="任务2候选店铺检查的店舗立地（默认: 商业）",
-    )
-    parser.add_argument(
         "--run-task2-predict",
         action="store_true",
         help="启用任务2 /predict 检查（较重，依赖外部服务）",
@@ -197,31 +192,12 @@ def main() -> int:
         "/api/v1/monthly/runs/dashboard?scan_limit=50&recent_limit=10",
     )
 
-    runner.request_json(
-        "task2 health",
-        "GET",
-        "/api/v1/newstore/health",
-        expected_status=(200, 503),
-    )
-    runner.request_json(
-        "task2 runtime",
-        "GET",
-        "/api/v1/newstore/runtime",
-        expected_status=(200,),
-    )
-    runner.request_json(
-        "task2 candidate stores",
-        "GET",
-        f"/api/v1/newstore/candidate-stores/{args.location}?limit=5",
-        expected_status=(200,),
-    )
-
     if args.run_task2_predict:
         runner.request_json(
             "task2 predict",
             "POST",
             "/api/v1/newstore/predict",
-            expected_status=(200, 503),
+            expected_status=(200, 503, 504),
             json_body=build_task2_payload(),
         )
 

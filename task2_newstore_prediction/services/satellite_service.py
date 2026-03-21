@@ -1,53 +1,54 @@
+import math
+from io import BytesIO
 from pathlib import Path
 
 import requests
+from PIL import Image
 
 from api.logger import log_info
 
 
 class SatelliteImageService:
-    """卫星图下载服务"""
+    """Carto底图下载服务（兼容保留历史类名）"""
 
-    def __init__(self, mapbox_token: str):
-        self.mapbox_token = mapbox_token
-        self.zoom = 16  # zoom级别16（覆盖约600米范围）
-        self.size = "1280x1280"  # 增加图片尺寸（Mapbox最大支持1280x1280）
-        # 使用带标注的卫星图样式（显示路网、地名等）
-        # satellite-v9: 纯卫星图，无标注
-        # satellite-streets-v12: 卫星图 + 路网 + 地名标注
-        self.style = "mapbox/satellite-streets-v12"
+    def __init__(self, mapbox_token: str = ""):
+        # 保留 mapbox_token 入参，避免历史初始化代码断裂；当前实现不再依赖它。
+        self.mapbox_token = mapbox_token or ""
+        self.zoom = 16
+        self.base_url = "https://tile.basemaps.cartocdn.com/light_nolabels/{z}/{x}/{y}.png"
+        self.headers = {"User-Agent": "Mozilla/5.0 (compatible; task2-carto-fetcher)"}
+
+    @staticmethod
+    def _deg2num(lat: float, lon: float, zoom: int) -> tuple[int, int]:
+        lat_rad = math.radians(lat)
+        n = 2 ** zoom
+        xtile = int((lon + 180.0) / 360.0 * n)
+        ytile = int(
+            (1 - math.log(math.tan(lat_rad) + 1 / math.cos(lat_rad)) / math.pi) / 2 * n
+        )
+        return xtile, ytile
 
     def download_satellite_image(self, lat: float, lon: float, store_id: str) -> str:
         """
-        下载卫星图
-
-        Args:
-            lat: 纬度
-            lon: 经度
-            store_id: 店铺ID
-
-        Returns:
-            图片保存路径
+        下载任务2用于筛选店铺的 Carto 3x3 拼图。
         """
-        log_info(f"    → 构建Mapbox API请求...")
-        url = (
-            f"https://api.mapbox.com/styles/v1/{self.style}/static/"
-            f"{lon},{lat},{self.zoom}/{self.size}"
-            f"?access_token={self.mapbox_token}"
-        )
+        log_info("    → 构建Carto瓦片请求...")
+        xtile, ytile = self._deg2num(lat, lon, self.zoom)
+        canvas = Image.new("RGB", (256 * 3, 256 * 3))
 
-        log_info(f"    → 发送HTTP请求到Mapbox...")
-        response = requests.get(url, timeout=30)
-        response.raise_for_status()
-        log_info(f"    → 收到响应，图片大小: {len(response.content) / 1024:.1f} KB")
+        for i in range(3):
+            for j in range(3):
+                url = self.base_url.format(z=self.zoom, x=xtile + (j - 1), y=ytile + (i - 1))
+                log_info(f"    → 下载瓦片: z={self.zoom}, x={xtile + (j - 1)}, y={ytile + (i - 1)}")
+                response = requests.get(url, headers=self.headers, timeout=30)
+                response.raise_for_status()
+                tile = Image.open(BytesIO(response.content)).convert("RGB")
+                canvas.paste(tile, (j * 256, i * 256))
 
-        # 保存图片
         image_dir = Path("images/new_store")
         image_dir.mkdir(parents=True, exist_ok=True)
 
         image_path = image_dir / f"{store_id}.png"
-        log_info(f"    → 保存图片到: {image_path}")
-        with open(image_path, "wb") as f:
-            f.write(response.content)
-
+        log_info(f"    → 保存Carto图像到: {image_path}")
+        canvas.save(image_path)
         return str(image_path)

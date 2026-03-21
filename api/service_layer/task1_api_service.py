@@ -1,6 +1,7 @@
 import json
 import math
-from datetime import datetime
+from copy import deepcopy
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -14,10 +15,10 @@ from .task1_service import (
     generate_prediction_report_async,
     get_batch_predictions,
     get_prediction_report,
-    run_prediction_async,
 )
 
 TASK1_RUNS_ROOT = RESULTS_ROOT / "runs"
+STALE_RUN_TIMEOUT = timedelta(minutes=30)
 
 
 def _build_generating_placeholder_report(
@@ -104,6 +105,67 @@ def _read_jsonl_file(path: Path) -> List[dict]:
     return events
 
 
+def _parse_iso_datetime(value: Any) -> Optional[datetime]:
+    if not value:
+        return None
+    try:
+        return datetime.fromisoformat(str(value))
+    except (TypeError, ValueError):
+        return None
+
+
+def _sanitize_path_string(value: str) -> str:
+    if not value.startswith("/"):
+        return value
+
+    normalized = value.replace("\\", "/")
+    for marker in ("/results/", "/data/", "/images/"):
+        idx = normalized.find(marker)
+        if idx >= 0:
+            return normalized[idx + 1 :]
+
+    return Path(normalized).name
+
+
+def _sanitize_payload_paths(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {key: _sanitize_payload_paths(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_sanitize_payload_paths(item) for item in value]
+    if isinstance(value, str):
+        return _sanitize_path_string(value)
+    return value
+
+
+def _mark_stale_running_stages(progress: dict) -> dict:
+    if not isinstance(progress, dict):
+        return progress
+
+    updated_at = _parse_iso_datetime(progress.get("updated_at"))
+    if not updated_at or datetime.now() - updated_at <= STALE_RUN_TIMEOUT:
+        return progress
+
+    stages = progress.get("stages", {})
+    if not isinstance(stages, dict):
+        return progress
+
+    running_stages = [
+        stage for stage, item in stages.items() if isinstance(item, dict) and item.get("status") == "running"
+    ]
+    if not running_stages:
+        return progress
+
+    stale_progress = deepcopy(progress)
+    stale_stages = stale_progress.setdefault("stages", {})
+    for stage in running_stages:
+        payload = stale_stages.get(stage)
+        if not isinstance(payload, dict):
+            continue
+        payload["status"] = "failed"
+        payload["error"] = payload.get("error") or "run stale: exceeded 30 minutes without updates"
+    return stale_progress
+
+
 def _summarize_run_status(progress: dict) -> str:
     stages = progress.get("stages", {}) if isinstance(progress, dict) else {}
     statuses = {str(item.get("status")) for item in stages.values() if isinstance(item, dict)}
@@ -150,6 +212,7 @@ def _collect_run_snapshots(
         progress_path = run_dir / "progress.json"
         manifest = _read_json_file(manifest_path) if manifest_path.exists() else {}
         progress = _read_json_file(progress_path) if progress_path.exists() else {}
+        progress = _mark_stale_running_stages(progress)
         run_shop_id = manifest.get("shop_id")
         if shop_id and str(run_shop_id or "") != str(shop_id):
             continue
@@ -231,10 +294,20 @@ def get_prediction_or_start_payload(store_id: str, background_tasks: BackgroundT
     )
 
 
-def batch_prediction_payload(store_ids: List[str]):
+def batch_prediction_payload(store_ids: List[str], background_tasks: BackgroundTasks):
     if not store_ids:
         raise HTTPException(status_code=400, detail="storeIds 不能为空")
-    return get_batch_predictions(store_ids)
+    reports = get_batch_predictions(store_ids)
+    existing_ids = {
+        report.get("storeId")
+        for report in reports
+        if isinstance(report, dict) and report.get("storeId")
+    }
+    for store_id in store_ids:
+        if store_id in existing_ids:
+            continue
+        reports.append(get_prediction_or_start_payload(store_id, background_tasks))
+    return reports
 
 
 def schedule_prediction_generation(store_id: str, background_tasks: BackgroundTasks):
@@ -594,7 +667,7 @@ def get_task1_run_manifest_payload(run_id: str):
     manifest_path = run_dir / "manifest.json"
     if not manifest_path.exists():
         raise HTTPException(status_code=404, detail=f"manifest 不存在: {run_id}")
-    return _read_json_file(manifest_path)
+    return _sanitize_payload_paths(_read_json_file(manifest_path))
 
 
 def get_task1_run_progress_payload(run_id: str):
@@ -602,7 +675,9 @@ def get_task1_run_progress_payload(run_id: str):
     progress_path = run_dir / "progress.json"
     if not progress_path.exists():
         raise HTTPException(status_code=404, detail=f"progress 不存在: {run_id}")
-    return _read_json_file(progress_path)
+    progress = _read_json_file(progress_path)
+    progress = _mark_stale_running_stages(progress)
+    return _sanitize_payload_paths(progress)
 
 
 def list_task1_run_events_payload(run_id: str, limit: int = 200, offset: int = 0):
@@ -616,7 +691,7 @@ def list_task1_run_events_payload(run_id: str, limit: int = 200, offset: int = 0
     if not events_path.exists():
         return {"run_id": run_id, "total": 0, "limit": limit, "offset": offset, "events": []}
 
-    events = _read_jsonl_file(events_path)
+    events = _sanitize_payload_paths(_read_jsonl_file(events_path))
     total = len(events)
     paged = events[offset : offset + limit]
     return {
@@ -657,25 +732,58 @@ def get_task1_run_checkpoint_payload(run_id: str, stage: str):
     ckpt_path = run_dir / "checkpoints" / f"{stage}.json"
     if not ckpt_path.exists():
         raise HTTPException(status_code=404, detail=f"checkpoint 不存在: {run_id}/{stage}")
-    return _read_json_file(ckpt_path)
+    return _sanitize_payload_paths(_read_json_file(ckpt_path))
 
 
-async def predict_now_payload(store_id: str, skip_train: bool = True):
+def _load_existing_prediction_artifact(store_id: str) -> Optional[Dict[str, Any]]:
+    evaluation_path = PREDICTIONS_ROOT / f"{store_id}_evaluation.json"
+    annual_report_path = PREDICTIONS_ROOT / f"{store_id}_annual_report.json"
+    for path in (evaluation_path, annual_report_path):
+        if path.exists():
+            return _sanitize_payload_paths(_read_json_file(path))
+    return None
+
+
+async def predict_now_payload(
+    store_id: str,
+    skip_train: bool = True,
+    background_tasks: BackgroundTasks | None = None,
+):
     if not TASK1_AVAILABLE:
         raise HTTPException(
             status_code=503,
             detail="任务1模块不可用，请使用 /prediction/{store_id}/generate 接口",
         )
 
-    evaluation = await run_prediction_async(shop_id=store_id, skip_train=skip_train)
-    if not evaluation:
-        raise HTTPException(
-            status_code=500,
-            detail=f"预测失败，请检查店铺ID {store_id} 是否正确",
-        )
+    evaluation = _load_existing_prediction_artifact(store_id)
+    if evaluation:
+        return {
+            "store_id": store_id,
+            "status": "success",
+            "message": "已返回现有预测结果",
+            "evaluation": evaluation,
+        }
+
+    with generating_lock:
+        if store_id in generating_reports:
+            elapsed = int((datetime.now() - generating_reports[store_id]).total_seconds())
+            return {
+                "store_id": store_id,
+                "status": "generating",
+                "message": f"预测任务正在后台执行中（已耗时 {elapsed} 秒），请改用 /prediction/{{store_id}}/status 或 /process 查询",
+                "evaluation": None,
+            }
+        generating_reports[store_id] = datetime.now()
+
+    if background_tasks is None:
+        with generating_lock:
+            generating_reports.pop(store_id, None)
+        raise HTTPException(status_code=500, detail="predict-now 缺少后台任务上下文")
+
+    _start_background_generation(store_id, background_tasks, skip_train=skip_train)
     return {
         "store_id": store_id,
-        "status": "success",
-        "message": "预测完成",
-        "evaluation": evaluation,
+        "status": "generating",
+        "message": "预测已转为后台执行，请使用 /prediction/{store_id}/status 或 /process 查询结果",
+        "evaluation": None,
     }

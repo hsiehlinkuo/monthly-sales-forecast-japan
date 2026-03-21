@@ -30,17 +30,32 @@ class ErrorHandlersTests(unittest.TestCase):
 
     def test_router_raised_500_is_wrapped_with_standard_payload(self):
         with patch(
-            "api.routers.task2_newstore.get_candidate_stores_payload",
+            "api.routers.task2_newstore.predict_new_store_api",
             side_effect=RuntimeError("boom"),
         ):
-            resp = self.client.get("/api/v1/newstore/candidate-stores/駅前")
+            resp = self.client.post(
+                "/api/v1/newstore/predict",
+                json={
+                    "latitude": 35.0,
+                    "longitude": 139.0,
+                    "characteristics": {
+                        "population": 1000,
+                        "storeLocation": "住宅",
+                        "storeType": "1",
+                        "complexFacilities": "有",
+                        "parkingAvailable": "有",
+                        "storefrontArea": 80,
+                        "rent": 200000,
+                    },
+                },
+            )
 
         self.assertEqual(resp.status_code, 500)
         payload = resp.json()
         self.assertFalse(payload["success"])
         self.assertEqual(payload["error"]["code"], "HTTP_500")
-        self.assertEqual(payload["error"]["detail"], "boom")
-        self.assertEqual(payload["meta"]["path"], "/api/v1/newstore/candidate-stores/駅前")
+        self.assertEqual(payload["error"]["detail"], "预测失败: boom")
+        self.assertEqual(payload["meta"]["path"], "/api/v1/newstore/predict")
         self.assertTrue(payload["meta"]["request_id"])
         self.assertEqual(resp.headers.get("X-Request-ID"), payload["meta"]["request_id"])
 

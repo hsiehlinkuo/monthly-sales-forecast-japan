@@ -37,8 +37,9 @@ optional_vars = {
     "OPENAI_BASE_URL": "OpenAI API Base URL",
     "LLM_BASE_URL": "LLM API Base URL",
     "LLM_MODEL": "LLM模型名称",
-    "FAISS_INDEX_PATH": "FAISS索引文件路径",
     "METADATA_PATH": "店铺元数据文件路径",
+    "TASK2_RF_SOURCE_CSV": "任务2筛店数据路径",
+    "TASK2_RF_IMAGE_DIR": "任务2地图图像目录",
     "API_HOST": "API服务器地址",
     "API_PORT": "API服务器端口",
 }
@@ -79,19 +80,36 @@ print()
 print("文件路径检查:")
 print("-" * 60)
 
-faiss_path = Path(os.getenv("FAISS_INDEX_PATH", "vector_db/faiss_index.faiss"))
 metadata_path = Path(os.getenv("METADATA_PATH", "vector_db/store_metadata.csv"))
-
-if faiss_path.exists():
-    print(f"✓ FAISS索引: {faiss_path}")
-else:
-    print(f"⚠ FAISS索引不存在: {faiss_path}")
-    print(f"  任务2功能可能无法正常工作")
+task2_source_csv = Path(
+    os.getenv(
+        "TASK2_RF_SOURCE_CSV",
+        str(root_dir / "data" / "task2" / "df_final_with_variance_fixed_noemb.csv"),
+    )
+)
+task2_image_dir = Path(
+    os.getenv(
+        "TASK2_RF_IMAGE_DIR",
+        str(root_dir / "data" / "task2" / "map"),
+    )
+)
 
 if metadata_path.exists():
     print(f"✓ 元数据文件: {metadata_path}")
 else:
     print(f"⚠ 元数据文件不存在: {metadata_path}")
+    print(f"  任务2功能可能无法正常工作")
+
+if task2_source_csv.exists():
+    print(f"✓ Task2筛店CSV: {task2_source_csv}")
+else:
+    print(f"⚠ Task2筛店CSV不存在: {task2_source_csv}")
+    print(f"  任务2功能可能无法正常工作")
+
+if task2_image_dir.exists():
+    print(f"✓ Task2地图目录: {task2_image_dir}")
+else:
+    print(f"⚠ Task2地图目录不存在: {task2_image_dir}")
     print(f"  任务2功能可能无法正常工作")
 
 print()

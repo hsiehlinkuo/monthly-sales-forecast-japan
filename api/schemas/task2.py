@@ -1,28 +1,96 @@
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import AliasChoices, BaseModel, Field, field_validator
 
 
 class Characteristics(BaseModel):
     """店铺特征模型"""
 
     population: int = Field(..., gt=0, description="人口数量")
-    storeLocation: str = Field(..., min_length=1, description="店铺位置（住宅/商业/郊外/车站前）")
-    storeType: str = Field(..., min_length=1, description="店铺类型（1:建筑/2:路边）")
-    complexFacilities: str = Field(..., min_length=1, description="复合设施（有/无）")
-    parkingAvailable: str = Field(..., min_length=1, description="停车场有无（有/无）")
-    storefrontArea: float = Field(..., gt=0, description="店面销售面积（平方米）")
-    rent: float = Field(..., gt=0, description="房租（日元）")
+    storeLocation: str = Field(
+        ...,
+        min_length=1,
+        validation_alias=AliasChoices("storeLocation", "店舗立地"),
+        description="店铺位置（住宅/商业/郊外/车站前）",
+    )
+    storeType: str = Field(
+        ...,
+        min_length=1,
+        validation_alias=AliasChoices("storeType", "店舗タイプ"),
+        description="店铺类型（1:建筑/2:路边）",
+    )
+    complexFacilities: str = Field(
+        ...,
+        min_length=1,
+        validation_alias=AliasChoices("complexFacilities", "複合施設"),
+        description="复合设施（有/无）",
+    )
+    parkingAvailable: str = Field(
+        ...,
+        min_length=1,
+        validation_alias=AliasChoices("parkingAvailable", "駐車場有無"),
+        description="停车场有无（有/无）",
+    )
+    storefrontArea: float = Field(
+        ...,
+        gt=0,
+        validation_alias=AliasChoices("storefrontArea", "店頭売り場面積"),
+        description="店面销售面积（平方米）",
+    )
+    rent: float = Field(
+        ...,
+        gt=0,
+        validation_alias=AliasChoices("rent", "家賃（税抜）"),
+        description="房租（日元）",
+    )
+    frontageWidth: Optional[float] = Field(
+        default=None,
+        ge=0,
+        validation_alias=AliasChoices("frontageWidth", "storefrontWidth", "店舗間口幅"),
+        description="店舗間口幅",
+    )
+    buildingArea1F: Optional[float] = Field(
+        default=None,
+        ge=0,
+        validation_alias=AliasChoices("buildingArea1F", "buildingAreaFirstFloor", "建物面積１Ｆ"),
+        description="建物面積１Ｆ",
+    )
+    deliveryTime: Optional[float] = Field(
+        default=None,
+        ge=0,
+        validation_alias=AliasChoices("deliveryTime", "宅配時長"),
+        description="宅配時長",
+    )
+    businessHours: Optional[float] = Field(
+        default=None,
+        ge=0,
+        validation_alias=AliasChoices("businessHours", "営業時長"),
+        description="営業時長",
+    )
+    laundryAttached: Optional[str] = Field(
+        default=None,
+        validation_alias=AliasChoices("laundryAttached", "laundry", "ランドリー併設"),
+        description="ランドリー併設",
+    )
+    hotShowcase: Optional[str] = Field(
+        default=None,
+        validation_alias=AliasChoices("hotShowcase", "ホットショーケース"),
+        description="ホットショーケース",
+    )
 
     @field_validator(
         "storeLocation",
         "storeType",
         "complexFacilities",
         "parkingAvailable",
+        "laundryAttached",
+        "hotShowcase",
         mode="before",
     )
     @classmethod
     def _strip_and_validate_non_empty_text(cls, value):
+        if value is None:
+            return None
         text = str(value).strip() if value is not None else ""
         if not text:
             raise ValueError("字段不能为空")
@@ -37,6 +105,120 @@ class PoiCounts(BaseModel):
     educationCulture: int = Field(0, ge=0, description="教育与文化数量")
     tourism: int = Field(0, ge=0, description="旅游数量")
     retailDining: int = Field(0, ge=0, description="零售和餐饮数量")
+    other: int = Field(
+        0,
+        ge=0,
+        validation_alias=AliasChoices("other", "others", "その他"),
+        description="その他",
+    )
+    sportsLeisure: int = Field(
+        0,
+        ge=0,
+        validation_alias=AliasChoices("sportsLeisure", "スポーツ・レジャー"),
+        description="スポーツ・レジャー",
+    )
+    medicalWelfare: int = Field(
+        0,
+        ge=0,
+        validation_alias=AliasChoices("medicalWelfare", "医療・福祉"),
+        description="医療・福祉",
+    )
+    entertainmentServices: int = Field(
+        0,
+        ge=0,
+        validation_alias=AliasChoices("entertainmentServices", "娯楽・サービス"),
+        description="娯楽・サービス",
+    )
+    religionFuneral: int = Field(
+        0,
+        ge=0,
+        validation_alias=AliasChoices("religionFuneral", "宗教・葬祭"),
+        description="宗教・葬祭",
+    )
+    hotelTourism: int = Field(
+        0,
+        ge=0,
+        validation_alias=AliasChoices("hotelTourism", "宿泊・観光業"),
+        description="宿泊・観光業",
+    )
+    retailSales: int = Field(
+        0,
+        ge=0,
+        validation_alias=AliasChoices("retailSales", "小売・販売業"),
+        description="小売・販売業",
+    )
+    craftArt: int = Field(
+        0,
+        ge=0,
+        validation_alias=AliasChoices("craftArt", "工芸・美術"),
+        description="工芸・美術",
+    )
+    constructionArchitecture: int = Field(
+        0,
+        ge=0,
+        validation_alias=AliasChoices("constructionArchitecture", "建設・建築業"),
+        description="建設・建築業",
+    )
+    informationTechnology: int = Field(
+        0,
+        ge=0,
+        validation_alias=AliasChoices("informationTechnology", "情報通信・IT"),
+        description="情報通信・IT",
+    )
+    educationCultureResearch: int = Field(
+        0,
+        ge=0,
+        validation_alias=AliasChoices("educationCultureResearch", "教育・文化・研究"),
+        description="教育・文化・研究",
+    )
+    environmentEnergy: int = Field(
+        0,
+        ge=0,
+        validation_alias=AliasChoices("environmentEnergy", "環境・エネルギー"),
+        description="環境・エネルギー",
+    )
+    beautyFashion: int = Field(
+        0,
+        ge=0,
+        validation_alias=AliasChoices("beautyFashion", "美容・ファッション"),
+        description="美容・ファッション",
+    )
+    governmentPublic: int = Field(
+        0,
+        ge=0,
+        validation_alias=AliasChoices("governmentPublic", "行政・公共機関"),
+        description="行政・公共機関",
+    )
+    manufacturingProcessing: int = Field(
+        0,
+        ge=0,
+        validation_alias=AliasChoices("manufacturingProcessing", "製造・加工業"),
+        description="製造・加工業",
+    )
+    agricultureForestryFisheries: int = Field(
+        0,
+        ge=0,
+        validation_alias=AliasChoices("agricultureForestryFisheries", "農林水産業"),
+        description="農林水産業",
+    )
+    transportLogistics: int = Field(
+        0,
+        ge=0,
+        validation_alias=AliasChoices("transportLogistics", "運輸・物流業"),
+        description="運輸・物流業",
+    )
+    financeRealEstate: int = Field(
+        0,
+        ge=0,
+        validation_alias=AliasChoices("financeRealEstate", "金融・保険・不動産"),
+        description="金融・保険・不動産",
+    )
+    foodService: int = Field(
+        0,
+        ge=0,
+        validation_alias=AliasChoices("foodService", "飲食・外食業"),
+        description="飲食・外食業",
+    )
 
 
 class SimilarStore(BaseModel):
@@ -145,19 +327,6 @@ class PredictionReportAPI(BaseModel):
     generatedAt: str = Field(..., description="生成时间")
 
 
-class Task2CandidateStoresResponse(BaseModel):
-    """候选店铺接口响应"""
-
-    store_location: str = Field(..., description="标准化后的店舗立地")
-    requested_store_location: str = Field(..., description="原始请求店舗立地")
-    count: int = Field(..., ge=0, description="候选店铺数量")
-    candidates: List[Dict[str, Any]] = Field(default_factory=list, description="候选店铺数据")
-    degraded_mode: Optional[bool] = Field(None, description="是否使用降级路径")
-    service_initialized: Optional[bool] = Field(None, description="预测服务是否已初始化")
-    mode: Optional[str] = Field(None, description="候选查询模式")
-    note: Optional[str] = Field(None, description="附加说明")
-
-
 class Task2PredictionListItemLocation(BaseModel):
     """预测列表中的位置字段"""
 
@@ -182,58 +351,3 @@ class Task2PredictionListResponse(BaseModel):
     limit: int = Field(..., ge=1, description="分页大小")
     offset: int = Field(..., ge=0, description="分页偏移")
     predictions: List[Task2PredictionListItem] = Field(default_factory=list, description="预测列表")
-
-
-class Task2WarmupStatus(BaseModel):
-    """Task2预热状态"""
-
-    state: str = Field(..., description="预热状态：idle/running/succeeded/failed")
-    error: Optional[str] = Field(None, description="预热错误信息")
-    attempts: int = Field(0, ge=0, description="预热尝试次数")
-    started_at: Optional[str] = Field(None, description="开始时间")
-    finished_at: Optional[str] = Field(None, description="结束时间")
-    service_initialized: bool = Field(False, description="服务是否已初始化")
-
-
-class Task2PredictionMetrics(BaseModel):
-    """最近一次Task2预测阶段指标"""
-
-    model_config = ConfigDict(extra="allow")
-
-    status: Optional[str] = Field(None, description="预测状态")
-    started_at: Optional[str] = Field(None, description="开始时间")
-    finished_at: Optional[str] = Field(None, description="结束时间")
-    total_ms: Optional[float] = Field(None, description="总耗时毫秒")
-    stage_ms: Dict[str, float] = Field(default_factory=dict, description="分阶段耗时")
-    new_store_id: Optional[str] = Field(None, description="新店铺ID")
-    failed_stage: Optional[str] = Field(None, description="失败阶段")
-    error: Optional[str] = Field(None, description="错误信息")
-
-
-class Task2RuntimeStatus(BaseModel):
-    """Task2运行时状态"""
-
-    service_initialized: bool = Field(..., description="预测服务是否已初始化")
-    service_initializing: Optional[bool] = Field(None, description="预测服务是否正在初始化")
-    warmup: Task2WarmupStatus = Field(..., description="预热状态")
-    latest_prediction_metrics: Optional[Task2PredictionMetrics] = Field(
-        None,
-        description="最近一次预测指标",
-    )
-
-
-class Task2WarmupResponse(Task2RuntimeStatus):
-    """Task2预热触发接口响应"""
-
-    started: bool = Field(..., description="本次请求是否触发了预热")
-
-
-class Task2HealthResponse(Task2RuntimeStatus):
-    """Task2健康检查响应"""
-
-    status: str = Field(..., description="健康状态")
-    faiss_loaded: Optional[bool] = Field(None, description="FAISS索引是否已加载")
-    faiss_index_size: Optional[int] = Field(None, description="FAISS索引规模")
-    mode: Optional[str] = Field(None, description="健康检查模式")
-    missing_files: Optional[List[str]] = Field(None, description="缺失文件列表")
-    error: Optional[str] = Field(None, description="错误信息")

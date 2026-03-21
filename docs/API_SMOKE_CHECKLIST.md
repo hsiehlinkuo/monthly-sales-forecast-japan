@@ -21,9 +21,6 @@ python scripts/smoke_api_checks.py
 - `GET /api/v1/monthly/stores`
 - `GET /api/v1/monthly/stores/{store_id}`
 - `GET /api/v1/monthly/prediction/{store_id}/status`
-- `GET /api/v1/newstore/health`
-- `GET /api/v1/newstore/runtime`
-- `GET /api/v1/newstore/candidate-stores/{location}?limit=5`
 
 可选（治理可观测）：
 - `GET /api/v1/monthly/runs/overview?scan_limit=50`
@@ -46,20 +43,7 @@ python scripts/smoke_api_checks.py --run-task2-predict --run-task1-predict-now
 python scripts/smoke_api_checks.py \
   --base-url http://127.0.0.1:8000 \
   --store-id 330155 \
-  --location 商业 \
   --timeout 20
-```
-
-可选：触发任务2后台预热（减少首个预测请求冷启动）
-
-```bash
-curl -X POST "http://127.0.0.1:8000/api/v1/newstore/warmup?force=false"
-```
-
-可选：查看 Task2 运行时状态（预热状态 + 最近一次预测阶段耗时）
-
-```bash
-curl "http://127.0.0.1:8000/api/v1/newstore/runtime"
 ```
 
 ## 5) 结果判定

@@ -62,6 +62,7 @@ class Task1ParallelTrainingTests(unittest.TestCase):
         ok = optimizer._run_required_state_stage(gov, state, "data_prepare", lambda: {"error": "boom"})
         self.assertFalse(ok)
         self.assertEqual(state["error"], "boom")
+        self.assertIn(("data_prepare", "failed", {"error": "boom"}), gov.marked)
         self.assertIn(
             ("pipeline_failed", {"stage": "data_prepare", "error": "boom"}),
             gov.events,

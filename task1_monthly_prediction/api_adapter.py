@@ -23,6 +23,14 @@ except ModuleNotFoundError:
 _executor = ThreadPoolExecutor(max_workers=4)
 
 
+class PredictionWorkflowError(RuntimeError):
+    """工作流执行失败时抛出的结构化异常。"""
+
+    def __init__(self, message: str, *, run_id: str | None = None):
+        super().__init__(message)
+        self.run_id = run_id
+
+
 def run_prediction_sync(
     shop_name: str = None,
     shop_id: str = None,
@@ -84,19 +92,22 @@ def run_prediction_sync(
         
         # 检查错误
         if final_state.get("error"):
-            print(f"预测错误: {final_state['error']}")
-            return None
+            message = str(final_state["error"])
+            print(f"预测错误: {message}")
+            raise PredictionWorkflowError(message, run_id=final_state.get("run_id"))
         
         evaluation = final_state.get("evaluation")
         if evaluation is not None:
             evaluation["run_id"] = final_state.get("run_id")
         return evaluation
         
+    except PredictionWorkflowError:
+        raise
     except Exception as e:
         print(f"预测异常: {e}")
         import traceback
         traceback.print_exc()
-        return None
+        raise PredictionWorkflowError(str(e))
 
 
 async def run_prediction_async(

@@ -1,4 +1,3 @@
-import os
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -93,60 +92,28 @@ class Task2PredictEndpointTests(unittest.TestCase):
         self.assertEqual(mapped["poi_counts"]["retail_dining"], 45)
         self.assertEqual(mapped["poi_counts"]["tourism"], 5)
 
-    def test_predict_endpoint_degrades_to_candidate_prediction_without_mock_fallback(self):
+    def test_predict_endpoint_returns_503_when_service_init_fails(self):
         with patch("api.routers.task2_newstore.get_prediction_service") as mock_get:
             mock_get.side_effect = HTTPException(status_code=503, detail="init failed")
-            with patch.dict(os.environ, {"NEWSTORE_ALLOW_MOCK_FALLBACK": "false"}):
-                resp = self.client.post(
-                    "/api/v1/newstore/predict",
-                    json={
-                        "latitude": 35.0,
-                        "longitude": 139.0,
-                        "characteristics": {
-                            "population": 1000,
-                            "storeLocation": "住宅",
-                            "storeType": "1",
-                            "complexFacilities": "有",
-                            "parkingAvailable": "有",
-                            "storefrontArea": 80,
-                            "rent": 200000,
-                        },
+            resp = self.client.post(
+                "/api/v1/newstore/predict",
+                json={
+                    "latitude": 35.0,
+                    "longitude": 139.0,
+                    "characteristics": {
+                        "population": 1000,
+                        "storeLocation": "住宅",
+                        "storeType": "1",
+                        "complexFacilities": "有",
+                        "parkingAvailable": "有",
+                        "storefrontArea": 80,
+                        "rent": 200000,
                     },
-                )
+                },
+            )
 
-        self.assertEqual(resp.status_code, 200)
-        payload = resp.json()
-        self.assertIn("similar_stores", payload)
-        self.assertGreaterEqual(len(payload["similar_stores"]), 1)
-        self.assertIn("top1_prediction", payload)
-
-    def test_predict_endpoint_503_with_mock_fallback(self):
-        with patch("api.routers.task2_newstore.get_prediction_service") as mock_get:
-            mock_get.side_effect = HTTPException(status_code=503, detail="init failed")
-            with patch.dict(os.environ, {"NEWSTORE_ALLOW_MOCK_FALLBACK": "true"}):
-                resp = self.client.post(
-                    "/api/v1/newstore/predict",
-                    json={
-                        "latitude": 35.0,
-                        "longitude": 139.0,
-                        "characteristics": {
-                            "population": 1000,
-                            "storeLocation": "住宅",
-                            "storeType": "1",
-                            "complexFacilities": "有",
-                            "parkingAvailable": "有",
-                            "storefrontArea": 80,
-                            "rent": 200000,
-                        },
-                    },
-                )
-
-        self.assertEqual(resp.status_code, 200)
-        payload = resp.json()
-        self.assertIn("similar_stores", payload)
-        self.assertGreater(payload["top1_prediction"], 0)
-        self.assertGreater(payload["top2_avg"], 0)
-        self.assertGreater(payload["top3_avg"], 0)
+        self.assertEqual(resp.status_code, 503)
+        self.assertIn("init failed", resp.text)
 
     def test_predict_endpoint_returns_500_when_predict_raises_non_http_exception(self):
         with patch("api.routers.task2_newstore.get_prediction_service", return_value=_FailPredictService()):

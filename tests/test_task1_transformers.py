@@ -28,6 +28,24 @@ class Task1TransformersTests(unittest.TestCase):
         self.assertEqual(out["monthlyData"][0]["month"], "202402")
         self.assertEqual(out["monthlyData"][0]["predictionSales"], 123456.0)
 
+    def test_transform_report_to_frontend_format_falls_back_to_month_when_next_month_missing(self):
+        raw = {
+            "shop_id": "330155",
+            "shop_name": "蒲田店",
+            "predict_reflection_metrics": {"mae": 1.2, "mape": 0.3, "wmape": 0.4},
+            "predict_results_with_sales": [
+                {
+                    "month": "202401",
+                    "next_month": None,
+                    "predicted_sales": 123456.0,
+                    "actual_sales": 120000.0,
+                    "predicted_level": 5,
+                }
+            ],
+        }
+        out = transform_report_to_frontend_format(raw)
+        self.assertEqual(out["monthlyData"][0]["month"], "202401")
+
     def test_transform_report_format_current_schema_path(self):
         raw = {
             "shop_id": "330155",

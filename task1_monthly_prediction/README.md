@@ -172,15 +172,11 @@ data/
 │   │   └── {shop_id}.png
 │   └── shop_sales_stats.xlsx  # 店铺销量统计
 │
-├── processed/              # 生成的 JSON 数据
-│   └── shop_{id}/
-│       ├── sales/          # 月度销量 JSON
-│       └── promotion/      # 月度促销 JSON
+├── processed/
+│   └── task1_monthly_features.parquet   # 任务1标准化月度总表（store x month）
 │
-└── scripts/                # 数据生成脚本
-    ├── generate_sales_json.py
-    ├── generate_sales_with_traffic_json.py
-    └── generate_promotion_json.py
+└── scripts/
+    └── build_task1_monthly_feature_table.py
 ```
 
 ---
@@ -479,24 +475,27 @@ results/
 ### 选择逻辑
 
 ```python
-def select_prompt_type_for_month(month, has_satellite, has_traffic, shop_id):
-    # 检查该月份销量JSON是否包含人流数据
-    has_trf = check_traffic_in_json(month)
-    
-    # 只要店铺在促销店铺列表中，就使用含促销数据的prompt
-    has_prm = shop_id in SHOPS_WITH_PROMOTION
-    
-    if has_satellite and has_trf and has_prm:
+def select_prompt_type_by_capabilities(
+    has_satellite: bool,
+    has_traffic: bool,
+    has_promotion: bool,
+    no_satellite_prompt: str = "输入11",
+):
+    if not has_satellite:
+        return no_satellite_prompt
+    if has_traffic and has_promotion:
         return "输入32"
-    elif has_satellite and has_trf:
+    if has_traffic:
         return "输入42"
-    elif has_satellite and has_prm:
+    if has_promotion:
         return "输入52"
-    elif has_satellite:
-        return "输入22"
-    else:
-        return "输入11"
+    return "输入22"
 ```
+
+实际运行时：
+- 店铺级阶段 `data_prepare` 会根据原始数据可用性做一次初选
+- 月份级阶段 `load_month` 会根据当月 `sales_json/promotion_json` 的真实内容重新选择
+- 最终使用的模板路径、能力要求、选择规则统一由 [task1_prompt_registry.py](/Users/xiepingguo/Desktop/202603/月度销量预测材料_副本3/task1_monthly_prediction/utils/task1_prompt_registry.py) 管理
 
 ---
 
@@ -643,4 +642,3 @@ wMAPE: 4.95%
 | `utils/data_loader.py` | 数据加载、Prompt类型选择 |
 | `utils/prompt_builder.py` | Prompt模板加载与构建 |
 | `utils/llm_client.py` | LLM API调用、JSON解析、重试机制 |
-

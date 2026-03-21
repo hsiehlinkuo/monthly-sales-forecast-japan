@@ -50,9 +50,19 @@ class Task1UtilsDataCheckerTests(unittest.TestCase):
         self.assertFalse(raw["promotion"]["has_shop"])
 
     @patch("task1_monthly_prediction.utils.data_checker.NodeDataChecker", _FakeNodeChecker)
-    def test_check_processed_data_mapping(self):
+    @patch("task1_monthly_prediction.utils.data_checker.MonthlyFeatureStore.get_shop_availability")
+    def test_check_processed_data_mapping(self, mock_get_availability):
+        from task1_monthly_prediction.utils.monthly_feature_store import ShopAvailability
+
+        mock_get_availability.return_value = ShopAvailability(
+            shop_id="330155",
+            shop_name="蒲田店",
+            has_satellite=True,
+            has_traffic=True,
+            has_promotion=False,
+            available_months=["202401"],
+        )
         checker = DataChecker(shop_id="330155")
-        checker._detect_sales_has_traffic = lambda: True
         processed = checker.check_processed_data()
         self.assertTrue(processed["sales"]["exists"])
         self.assertEqual(processed["sales"]["months"], ["202401"])

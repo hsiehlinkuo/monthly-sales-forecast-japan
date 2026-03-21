@@ -364,6 +364,9 @@ class ParallelTrainingOptimizer:
         """
         self._run_state_update_stage(gov, state, stage, fn)
         if state.get("error"):
+            # data_check/data_prepare 这类阶段可能用 {"error": "..."} 返回失败。
+            # 这里需要覆盖掉之前的 completed 标记，避免 run 总览把失败计成成功。
+            gov.mark_stage(stage, "failed", error=state.get("error"))
             gov.emit("pipeline_failed", stage=stage, error=state.get("error"))
             return False
         return True

@@ -49,20 +49,14 @@ class NewStorePredictionAPIResponse(BaseModel):
 ### 3. 新店铺预测接口适配
 
 **问题**: 原接口依赖复杂的ML服务，可能初始化失败
-**解决**: 添加降级机制，服务不可用时返回模拟数据
+**解决**: 保留统一接口，失败时返回明确错误码，不再走 mock
 
 ```python
 # api/routers/task2_newstore.py
 async def predict_new_store(request: NewStoreRequest):
     try:
-        # 尝试使用真实服务
-        service = get_prediction_service()
-        result = await service.predict(backend_data)
-        return convert_to_frontend_format(result)
-    except HTTPException as e:
-        if e.status_code == 503:
-            # 服务不可用，使用模拟数据
-            return generate_mock_prediction(request)
+        return await predict_new_store_api(request, get_service=get_prediction_service)
+    except HTTPException:
         raise
 ```
 
@@ -129,7 +123,7 @@ npm run dev
 | 健康检查 | `GET /health` | ✅ 正常 | 基础健康检查 |
 | 店铺列表 | `GET /api/v1/monthly/stores` | ✅ 正常 | 返回8个示例店铺 |
 | 预测报告 | `GET /api/v1/monthly/prediction/{storeId}` | ⚠️ 部分可用 | 需要LangGraph服务 |
-| 新店铺预测 | `POST /api/v1/newstore/predict` | ✅ 降级可用 | 真实服务不可用时返回模拟数据 |
+| 新店铺预测 | `POST /api/v1/newstore/predict` | ✅ 正常 | 真实新链路；失败时直接返回 503/504/500 |
 
 ## 🐛 故障排除
 
@@ -156,7 +150,7 @@ pip install fastapi uvicorn pydantic pandas python-dotenv
 ### 3. 新店铺预测返回错误
 
 **症状**: 500错误或服务不可用
-**解决**: 这是正常的，系统会自动降级到模拟数据
+**解决**: 现在不会自动降级。优先检查 `.env`、`TASK2_RF_SOURCE_CSV`、`TASK2_RF_IMAGE_DIR` 和外部依赖是否可用。
 
 ### 4. 预测报告生成失败
 
@@ -184,7 +178,7 @@ pip install fastapi uvicorn pydantic pandas python-dotenv
 
 ### 4. 错误处理
 
-- 服务不可用时自动降级
+- 服务不可用时返回明确错误码
 - 提供有意义的错误信息
 
 ## 🎯 下一步优化

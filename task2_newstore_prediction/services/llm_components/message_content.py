@@ -64,7 +64,9 @@ def build_message_content(
 def build_error_prediction(reference_store: SimilarStore, exc: Exception) -> dict:
     return {
         "reference_store": reference_store.store_name,
-        "reference_sales": reference_store.avg_sales,
+        "reference_sales": int(
+            round(float(reference_store.ml_reference_prediction or reference_store.avg_sales or 0))
+        ),
         "similarity_score": reference_store.similarity_score,
         "prediction_text": f"Error: {str(exc)}",
     }

@@ -1,16 +1,13 @@
 # -*- coding: utf-8 -*-
 """
-数据检查与生成节点
+数据检查节点
 
 职责：
 1. 检查店铺是否存在于原始数据中
 2. 检查各类数据（销量、人流、促销、卫星图）的可用性
-3. 对比原始数据与已生成的JSON文件
-4. 如果缺失则自动调用生成脚本
-5. 返回数据可用性报告
+3. 检查标准化月度总表是否覆盖该店铺所需月份
+4. 返回数据可用性报告
 """
-import subprocess
-import sys
 import time
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
@@ -32,15 +29,11 @@ try:
         extract_promotion_months,
         extract_traffic_months,
     )
-    from nodes.data_check_file_components import (
-        collect_months_from_stems,
-        extract_promotion_month_from_stem,
-        extract_sales_month_from_stem,
-    )
     from nodes.data_check_sales_components import (
         extract_positive_months_from_row,
         find_shop_row_in_stats,
     )
+    from utils.monthly_feature_store import MONTHLY_FEATURE_TABLE_PATH, MonthlyFeatureStore
 except ModuleNotFoundError:
     from task1_monthly_prediction.state import GraphState
     from task1_monthly_prediction.config import (
@@ -56,14 +49,13 @@ except ModuleNotFoundError:
         extract_promotion_months,
         extract_traffic_months,
     )
-    from task1_monthly_prediction.nodes.data_check_file_components import (
-        collect_months_from_stems,
-        extract_promotion_month_from_stem,
-        extract_sales_month_from_stem,
-    )
     from task1_monthly_prediction.nodes.data_check_sales_components import (
         extract_positive_months_from_row,
         find_shop_row_in_stats,
+    )
+    from task1_monthly_prediction.utils.monthly_feature_store import (
+        MONTHLY_FEATURE_TABLE_PATH,
+        MonthlyFeatureStore,
     )
 
 
@@ -264,7 +256,7 @@ class DataChecker:
     
     def check_processed_data(self) -> Dict[str, any]:
         """
-        检查已生成的JSON数据
+        检查标准化月度总表中是否已覆盖该店铺
         
         Returns:
             {
@@ -272,44 +264,24 @@ class DataChecker:
                 "promotion_json": {"available": bool, "months": List[str], "count": int}
             }
         """
-        shop_dir = PROCESSED_DATA_DIR / f"shop_{self.shop_id}"
-        sales_dir = shop_dir / "sales"
-        promo_dir = shop_dir / "promotion"
-        
-        # 检查销量数据（JSON + Parquet）
-        sales_months = []
-        if sales_dir.exists():
-            sales_stems = [f.stem for f in sales_dir.glob(f"{self.shop_id}_*.json")]
-            sales_months = collect_months_from_stems(
-                sales_stems,
-                extractor=extract_sales_month_from_stem,
-            )
-            sales_parquet = sales_dir / f"{self.shop_id}_sales.parquet"
-            sales_parquet_exists = sales_parquet.exists()
-        else:
-            sales_parquet_exists = False
-        
-        # 检查促销数据（JSON + Parquet）
-        promo_months = []
-        if promo_dir.exists():
-            promo_stems = [f.stem for f in promo_dir.glob(f"{self.shop_id}_*_promotion.json")]
-            promo_months = collect_months_from_stems(
-                promo_stems,
-                extractor=extract_promotion_month_from_stem,
-            )
-            promo_parquet = promo_dir / f"{self.shop_id}_promotion.parquet"
-            promo_parquet_exists = promo_parquet.exists()
-        else:
-            promo_parquet_exists = False
-        
+        if not MONTHLY_FEATURE_TABLE_PATH.exists():
+            return {
+                "sales_json": build_processed_entry(months=[], parquet_exists=False),
+                "promotion_json": build_processed_entry(months=[], parquet_exists=False),
+            }
+
+        shop_rows = MonthlyFeatureStore.get_shop_rows(self.shop_id)
+        sales_months = sorted(shop_rows["month"].astype(str).tolist()) if not shop_rows.empty else []
+        promo_rows = shop_rows[shop_rows["has_promotion"].fillna(False)] if not shop_rows.empty else shop_rows
+        promo_months = sorted(promo_rows["month"].astype(str).tolist()) if not promo_rows.empty else []
         return {
             "sales_json": build_processed_entry(
                 months=sales_months,
-                parquet_exists=sales_parquet_exists,
+                parquet_exists=True,
             ),
             "promotion_json": build_processed_entry(
                 months=promo_months,
-                parquet_exists=promo_parquet_exists,
+                parquet_exists=True,
             ),
         }
     
@@ -352,50 +324,6 @@ class DataChecker:
             missing_promo=missing_promo,
         )
 
-
-def generate_sales_json(shop_name: str, shop_id: str, with_traffic: bool = True) -> bool:
-    """
-    调用数据生成脚本
-    
-    Args:
-        shop_name: 店铺名称
-        shop_id: 店铺ID
-        with_traffic: 是否包含人流数据
-    
-    Returns:
-        是否成功
-    """
-    scripts_dir = DATA_ROOT / "scripts"
-    
-    if with_traffic:
-        script = scripts_dir / "generate_sales_with_traffic_json.py"
-    else:
-        script = scripts_dir / "generate_sales_json.py"
-    
-    if not script.exists():
-        print(f"[generate] 脚本不存在: {script}")
-        return False
-    
-    try:
-        print(f"[generate] 运行脚本: {script.name}")
-        result = subprocess.run(
-            [sys.executable, str(script), "--shop", shop_name],
-            capture_output=True,
-            text=True,
-            cwd=str(scripts_dir)
-        )
-        
-        if result.returncode == 0:
-            print(f"[generate] 成功: {result.stdout}")
-            return True
-        else:
-            print(f"[generate] 失败: {result.stderr}")
-            return False
-    except Exception as e:
-        print(f"[generate] 异常: {e}")
-        return False
-
-
 def check_and_prepare_data(state: GraphState) -> dict:
     """
     数据检查与准备节点
@@ -437,11 +365,11 @@ def check_and_prepare_data(state: GraphState) -> dict:
         print(f"  促销数据: {'✓' if report['raw']['promotion']['available'] else '✗'}")
         print(f"  卫星图像: {'✓' if report['raw']['satellite']['available'] else '✗'}")
         
-        print(f"\n[data_check] === 已生成数据检查 ===")
-        print(f"  销量JSON: {report['processed']['sales_json']['count']}个文件")
-        print(f"  促销JSON: {report['processed']['promotion_json']['count']}个文件")
+        print(f"\n[data_check] === 标准化月度总表检查 ===")
+        print(f"  销量月度特征: {report['processed']['sales_json']['count']}个月")
+        print(f"  促销有效月份: {report['processed']['promotion_json']['count']}个月")
         
-        # 4. 检查是否需要生成数据
+        # 4. 标准化总表必须提前准备好，运行时不再现场补小JSON
         if not report['raw']['sales']['available']:
             print(f"\n[data_check] 错误: 原始销量数据中没有该店铺")
             return {
@@ -450,34 +378,27 @@ def check_and_prepare_data(state: GraphState) -> dict:
                 "error": f"原始销量数据中没有店铺 {shop_name} 的数据"
             }
         
+        if not MONTHLY_FEATURE_TABLE_PATH.exists():
+            return {
+                "shop_id": shop_id,
+                "shop_name": shop_name,
+                "error": f"标准化月度总表不存在，请先运行 data/scripts/build_task1_monthly_feature_table.py",
+            }
+
         if report['needs_generation']:
             missing_count = len(report['missing']['sales_json'])
-            print(f"\n[data_check] 需要生成 {missing_count} 个月份的JSON数据")
+            print(f"\n[data_check] 标准化总表缺少 {missing_count} 个月份")
             print(f"[data_check] 缺失月份: {report['missing']['sales_json'][:5]}...")
-            
-            # 5. 自动生成数据
-            print(f"\n[data_check] 开始自动生成数据...")
-            t4 = time.perf_counter()
-            has_traffic = report['raw']['traffic']['available']
-            success = generate_sales_json(shop_name, shop_id, with_traffic=has_traffic)
-            t5 = time.perf_counter()
-            
-            if success:
-                print(f"[data_check] 数据生成完成")
-                # 重新检查
-                t6 = time.perf_counter()
-                report = checker.compare_and_report()
-                t7 = time.perf_counter()
-                print(f"[data_check] 耗时统计: 解析店铺={(t1 - t0):.2f}s, 首次检查={(t3 - t2):.2f}s, 生成数据={(t5 - t4):.2f}s, 复查={(t7 - t6):.2f}s")
-            else:
-                print(f"[data_check] 数据生成失败")
-                return {
-                    "shop_id": shop_id,
-                    "shop_name": shop_name,
-                    "error": "数据生成失败"
-                }
+            return {
+                "shop_id": shop_id,
+                "shop_name": shop_name,
+                "error": (
+                    "标准化月度总表未覆盖所需月份，请先全量重建 "
+                    "data/scripts/build_task1_monthly_feature_table.py"
+                ),
+            }
         else:
-            print(f"\n[data_check] 数据完整，无需生成")
+            print(f"\n[data_check] 标准化月度总表覆盖完整")
             print(f"[data_check] 耗时统计: 解析店铺={(t1 - t0):.2f}s, 数据检查={(t3 - t2):.2f}s")
         
         # 6. 返回结果

@@ -89,12 +89,8 @@
 | Task1 | GET | `/api/v1/monthly/runs/{run_id}/checkpoints` |
 | Task1 | GET | `/api/v1/monthly/runs/{run_id}/checkpoints/{stage}` |
 | Task2 | POST | `/api/v1/newstore/predict` |
-| Task2 | GET | `/api/v1/newstore/candidate-stores/{store_location}` |
 | Task2 | GET | `/api/v1/newstore/predictions/{store_id}` |
 | Task2 | GET | `/api/v1/newstore/predictions` |
-| Task2 | GET | `/api/v1/newstore/health` |
-| Task2 | POST | `/api/v1/newstore/warmup` |
-| Task2 | GET | `/api/v1/newstore/runtime` |
 
 ---
 
@@ -571,44 +567,15 @@
 }
 ```
 
-#### 超时与降级策略（代码真实行为）
+#### 超时与错误策略（代码真实行为）
 
 1. 总预测超时预算：`NEWSTORE_PREDICT_TIMEOUT_SEC`（默认 `540` 秒）。
 2. 服务初始化预算：`NEWSTORE_INIT_TIMEOUT_SEC`（默认 `8` 秒，且不超过总预算）。
-3. 初始化阶段超时或 `503`：优先走候选店铺快速预测（metadata/FAISS 降级路径）。
-4. 预测阶段超时：返回候选店铺快速预测结果。
-5. 若候选快速预测失败：返回 mock（此路径用于兜底，避免整请求硬失败）。
-6. 若开启 `NEWSTORE_FORCE_MOCK_PREDICT=true`：直接 mock，不走真实流程。
-7. 若开启 `NEWSTORE_ALLOW_MOCK_FALLBACK=true`：初始化 `503` 场景允许回退 mock。
+3. 初始化阶段超时：返回 `503`。
+4. 预测阶段超时：返回 `504`。
+5. 其他异常：返回 `500`。
 
-### 5.2 查询候选店铺
-
-- 方法：`GET`
-- 路径：`/api/v1/newstore/candidate-stores/{store_location}`
-- Path 参数：
-  - `store_location`：输入店舗立地（可传中文/日文/英文映射值）
-- Query 参数：
-  - `limit`（默认 `200`，范围 `1..2000`）
-
-#### 响应字段
-
-| 字段 | 类型 | 说明 |
-|---|---|---|
-| store_location | string | 标准化后的店舗立地 |
-| requested_store_location | string | 原始请求值 |
-| count | number | 候选数量 |
-| candidates | array | 候选店铺列表 |
-| degraded_mode | boolean \| null | 是否走降级路径 |
-| service_initialized | boolean \| null | 服务是否已初始化 |
-| mode | string \| null | 例如 `lightweight_probe` |
-| note | string \| null | 附加说明 |
-
-#### 行为说明
-
-- 该接口默认启用“轻量探针”。
-- 当 Task2 服务未初始化时，优先直接走 metadata/FAISS 降级候选查询，避免首次请求触发重模型初始化。
-
-### 5.3 查询单个预测明细
+### 5.2 查询单个预测明细
 
 - 方法：`GET`
 - 路径：`/api/v1/newstore/predictions/{store_id}`
@@ -632,7 +599,7 @@
 }
 ```
 
-### 5.4 查询预测列表
+### 5.3 查询预测列表
 
 - 方法：`GET`
 - 路径：`/api/v1/newstore/predictions`
@@ -658,74 +625,6 @@
 #### 兼容说明
 
 - 历史文件里若位置是 `lat/lon`，后端会归一化为 `latitude/longitude` 输出。
-
-### 5.5 Task2 健康检查
-
-- 方法：`GET`
-- 路径：`/api/v1/newstore/health`
-
-#### 响应字段（统一包含运行态）
-
-| 字段 | 类型 | 说明 |
-|---|---|---|
-| status | string | `healthy` / `unhealthy` |
-| faiss_loaded | boolean \| null | FAISS 是否已加载 |
-| faiss_index_size | number \| null | 索引大小 |
-| mode | string \| null | 例如 `lightweight_probe` |
-| missing_files | string[] \| null | 缺失文件列表 |
-| error | string \| null | 错误信息 |
-| service_initialized | boolean | 服务是否已初始化 |
-| service_initializing | boolean \| null | 是否在初始化中 |
-| warmup | object | 预热状态 |
-| latest_prediction_metrics | object \| null | 最近一次预测指标 |
-
-#### 行为说明
-
-- 该接口默认启用轻量探针模式：服务未初始化时不强制拉起重模型。
-- 若环境变量缺失或索引文件缺失，返回 `503`。
-
-### 5.6 触发预热
-
-- 方法：`POST`
-- 路径：`/api/v1/newstore/warmup`
-- Query 参数：
-  - `force`（默认 `false`）
-
-#### 行为说明
-
-- `force=false`：若已成功预热，通常不会重复触发。
-- `force=true`：强制重新触发后台预热。
-
-#### 响应字段
-
-| 字段 | 类型 | 说明 |
-|---|---|---|
-| started | boolean | 本次请求是否真正触发了预热 |
-| service_initialized | boolean | 当前服务初始化状态 |
-| service_initializing | boolean \| null | 是否正在初始化 |
-| warmup | object | 预热状态详情 |
-| latest_prediction_metrics | object \| null | 最近预测指标 |
-
-### 5.7 运行时状态
-
-- 方法：`GET`
-- 路径：`/api/v1/newstore/runtime`
-
-#### 响应字段
-
-| 字段 | 类型 | 说明 |
-|---|---|---|
-| service_initialized | boolean | 服务是否已初始化 |
-| service_initializing | boolean \| null | 是否正在初始化 |
-| warmup.state | string | `idle/running/succeeded/failed` |
-| warmup.error | string \| null | 预热错误信息 |
-| warmup.attempts | number | 预热尝试次数 |
-| warmup.started_at | string \| null | 预热开始时间 |
-| warmup.finished_at | string \| null | 预热结束时间 |
-| warmup.service_initialized | boolean | 预热时服务状态 |
-| latest_prediction_metrics | object \| null | 最近预测耗时与分阶段指标 |
-
----
 
 ## 6. 前端联调重点注意事项
 
@@ -775,13 +674,11 @@
 
 | 变量 | 默认值 | 说明 |
 |---|---|---|
-| FAISS_INDEX_PATH | `vector_db/faiss_index.faiss` | 索引路径 |
 | METADATA_PATH | `vector_db/store_metadata.csv` | 元数据路径 |
+| TASK2_RF_SOURCE_CSV | `data/task2/df_final_with_variance_fixed_noemb.csv` | 任务2筛店数据 |
+| TASK2_RF_IMAGE_DIR | `data/task2/map` | 任务2地图图像目录 |
 | NEWSTORE_PREDICT_TIMEOUT_SEC | `540` | 总超时预算 |
 | NEWSTORE_INIT_TIMEOUT_SEC | `8` | 初始化超时预算 |
-| NEWSTORE_ALLOW_MOCK_FALLBACK | `false` | 允许 503 回退 mock |
-| NEWSTORE_FORCE_MOCK_PREDICT | `false` | 强制 mock 预测 |
-| TASK2_WARMUP_ON_STARTUP | `false` | 启动时自动预热 |
 
 ### 7.3 全局可选
 
@@ -803,5 +700,5 @@ python -m api.main
 启动后建议先验证：
 
 - `GET /health`
-- `GET /api/v1/newstore/health`
+- `POST /api/v1/newstore/predict`
 - `GET /api/v1/monthly/stores`

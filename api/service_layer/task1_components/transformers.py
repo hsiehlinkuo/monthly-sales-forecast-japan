@@ -18,9 +18,10 @@ def transform_report_to_frontend_format(raw_data: dict) -> dict:
     monthly_data = []
     sales_results = raw_data.get("predict_results_with_sales", [])
     for item in sales_results:
+        month = item.get("next_month") or item.get("month") or ""
         monthly_data.append(
             {
-                "month": item.get("next_month", ""),
+                "month": str(month),
                 "predictionSales": item.get("predicted_sales", 0),
                 "actualSales": item.get("actual_sales"),
                 "reasoning": [f"Predicted level: {item.get('predicted_level', 0)}"],
@@ -30,9 +31,10 @@ def transform_report_to_frontend_format(raw_data: dict) -> dict:
     if not monthly_data:
         reflection_results = raw_data.get("predict_results_with_reflection", [])
         for item in reflection_results:
+            month = item.get("next_month") or item.get("month") or ""
             monthly_data.append(
                 {
-                    "month": item.get("next_month", ""),
+                    "month": str(month),
                     "predictionSales": item.get("predicted_level", 0) * 400000,
                     "actualSales": item.get("actual_level", 0) * 400000
                     if item.get("actual_level")

@@ -63,6 +63,7 @@ SHOP_STATS_EXCEL = RAW_DATA_DIR / "shop_sales_stats.xlsx"
 
 # 处理后数据路径
 PROCESSED_DATA_DIR = DATA_ROOT / "processed"
+MONTHLY_FEATURE_TABLE_PATH = PROCESSED_DATA_DIR / "task1_monthly_features.parquet"
 
 # 输出路径
 RESULTS_DIR = PROJECT_ROOT / "results"

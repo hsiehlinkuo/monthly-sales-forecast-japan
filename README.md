@@ -34,23 +34,9 @@ OPENAI_API_KEY=your_openai_api_key_here
 OPENAI_BASE_URL=https://api.gptsapi.net/v1
 OPENAI_MODEL=gpt-5.4
 
-# FAISS索引路径
-FAISS_INDEX_PATH=vector_db/faiss_index.faiss
 METADATA_PATH=vector_db/store_metadata.csv
-
-# 发布应急开关（可选）
-# true 时 Task2 /predict 强制返回 mock 结果，不走重型链路
-NEWSTORE_FORCE_MOCK_PREDICT=false
-
-# Task2 图像embedding稳态配置（可选）
-# 进程隔离执行CLIP，避免底层推理崩溃影响API主进程
-TASK2_CLIP_ISOLATE_PROCESS=true
-# 图片长边压缩上限，降低大图内存抖动
-TASK2_CLIP_MAX_IMAGE_SIDE=1024
-# CLIP embedding超时（秒）
-TASK2_CLIP_EMBED_TIMEOUT_SEC=45
-# embedding失败策略：zero=降级为零向量继续；raise=直接报错
-TASK2_IMAGE_EMBED_FALLBACK_POLICY=zero
+TASK2_RF_SOURCE_CSV=data/task2/df_final_with_variance_fixed_noemb.csv
+TASK2_RF_IMAGE_DIR=data/task2/map
 ```
 
 ### 3. 启动API服务
@@ -92,10 +78,12 @@ TASK2_IMAGE_EMBED_FALLBACK_POLICY=zero
 │   └── utils/                    # 工具函数
 │
 ├── data/                         # 数据文件
-│   └── TotalStoreDataTable.xlsx
+│   ├── TotalStoreDataTable.xlsx
+│   └── task2/
+│       ├── df_final_with_variance_fixed_noemb.csv
+│       └── map/
 │
-├── vector_db/                    # FAISS向量数据库
-│   ├── faiss_index.faiss
+├── vector_db/                    # 店铺元数据
 │   └── store_metadata.csv
 │
 ├── docs/                         # 文档
@@ -104,7 +92,7 @@ TASK2_IMAGE_EMBED_FALLBACK_POLICY=zero
 │   └── API_SMOKE_CHECKLIST.md    # API冒烟检查清单
 │
 ├── scripts/                      # 脚本工具
-│   ├── build_vector_index.py     # 构建FAISS索引
+│   ├── check_env.py              # 环境变量与关键文件检查
 │   └── smoke_api_checks.py       # API冒烟检查
 │
 ├── requirements.txt              # 统一依赖
@@ -127,10 +115,10 @@ TASK2_IMAGE_EMBED_FALLBACK_POLICY=zero
 ### 任务2：新店铺预测
 
 基于卫星图像和店铺特征的新店铺销量预测系统：
-- 卫星图下载（Mapbox）
-- SatCLIP特征提取
-- FAISS相似度检索（相同店舗立地）
-- LLM多轮预测（Top5相似店铺）
+- Carto 图像生成
+- ResNet18 提取图像特征
+- PCA32 + RandomForest proximity 选相似店
+- LLM 汇总 Top5 相似店铺并生成分析
 
 详见：[TASK2_REFACTOR_GUIDE.md](./TASK2_REFACTOR_GUIDE.md)
 
@@ -169,10 +157,8 @@ GET  /api/v1/monthly/runs/{run_id}/checkpoints/{stage} # 指定断点内容
 
 ```
 POST /api/v1/newstore/predict                       # 新店铺预测
-GET  /api/v1/newstore/candidate-stores/{location}   # 获取候选店铺
-GET  /api/v1/newstore/health                        # 健康检查
-GET  /api/v1/newstore/runtime                       # 运行时状态（预热/最近预测耗时）
-POST /api/v1/newstore/warmup                        # 触发后台预热（可选）
+GET  /api/v1/newstore/predictions                   # 预测结果列表
+GET  /api/v1/newstore/predictions/{store_id}        # 指定预测结果详情
 ```
 
 详细说明请查看 [API_DOCUMENTATION.md](./API_DOCUMENTATION.md)
@@ -199,31 +185,14 @@ python scripts/smoke_api_checks.py --run-task2-predict --run-task1-predict-now
 
 详细说明见：[docs/API_SMOKE_CHECKLIST.md](./docs/API_SMOKE_CHECKLIST.md)
 
-## 首次运行
-
-如果是首次运行任务2，需要先构建FAISS索引：
-
-```bash
-python scripts/build_vector_index.py
-```
-
-这将：
-1. 读取 `data/TotalStoreDataTable.xlsx`
-2. 下载所有店铺的卫星图
-3. 使用SatCLIP提取特征
-4. 构建FAISS索引
-5. 保存到 `vector_db/`
-
-**注意**：首次构建可能需要30-60分钟（354个店铺）
-
 ## 技术栈
 
 - **FastAPI**: Web框架
 - **LangGraph**: 任务1工作流引擎
-- **SatCLIP**: 卫星图像特征提取
-- **FAISS**: 向量相似度检索
+- **ResNet18 + PCA**: 图像特征提取与降维
+- **RandomForest**: 相似店铺筛选
 - **OpenAI API**: LLM预测
-- **Mapbox**: 卫星图下载
+- **Carto / Mapbox**: 地图图像与地理数据
 
 ## 开发
 

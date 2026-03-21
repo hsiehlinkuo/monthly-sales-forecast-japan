@@ -7,17 +7,20 @@ from __future__ import annotations
 import json
 from typing import Any, Dict, List, Optional
 
-
-SATELLITE_PROMPT_TYPES = {"输入22", "输入32", "输入42", "输入52"}
-PROMOTION_PROMPT_TYPES = {"输入32", "输入52"}
+try:
+    from utils.task1_prompt_registry import get_prompt_spec
+except ModuleNotFoundError:
+    from task1_monthly_prediction.utils.task1_prompt_registry import get_prompt_spec
 
 
 def should_include_satellite(prompt_type: str, satellite_base64: Optional[str]) -> bool:
-    return bool(satellite_base64) and prompt_type in SATELLITE_PROMPT_TYPES
+    spec = get_prompt_spec(prompt_type)
+    return bool(satellite_base64) and spec.requires_satellite
 
 
 def should_include_promotion(prompt_type: str, promotion_data: Optional[Dict[str, Any]]) -> bool:
-    return promotion_data is not None and prompt_type in PROMOTION_PROMPT_TYPES
+    spec = get_prompt_spec(prompt_type)
+    return promotion_data is not None and spec.requires_promotion
 
 
 def build_store_identity(shop_id: Optional[str], shop_name: Optional[str]) -> Dict[str, Optional[str]]:

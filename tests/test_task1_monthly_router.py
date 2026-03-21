@@ -87,7 +87,8 @@ class Task1MonthlyRouterTests(unittest.TestCase):
             )
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp.json()[0]["storeId"], "330155")
-        mock_batch.assert_called_once_with(["330155"])
+        self.assertEqual(mock_batch.call_args.args[0], ["330155"])
+        self.assertEqual(len(mock_batch.call_args.args), 2)
 
     def test_batch_prediction_422_when_store_ids_missing(self):
         resp = self.client.post("/api/v1/monthly/prediction/batch", json={})

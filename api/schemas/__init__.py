@@ -45,15 +45,9 @@ from .task2 import (
     PredictionReportAPI,
     SimilarStoreAPI,
     NewStorePredictionAPIResponse,
-    Task2CandidateStoresResponse,
     Task2PredictionListItemLocation,
     Task2PredictionListItem,
     Task2PredictionListResponse,
-    Task2WarmupStatus,
-    Task2PredictionMetrics,
-    Task2RuntimeStatus,
-    Task2WarmupResponse,
-    Task2HealthResponse,
 )
 
 __all__ = [
@@ -101,13 +95,7 @@ __all__ = [
     "PredictionReportAPI",
     "SimilarStoreAPI",
     "NewStorePredictionAPIResponse",
-    "Task2CandidateStoresResponse",
     "Task2PredictionListItemLocation",
     "Task2PredictionListItem",
     "Task2PredictionListResponse",
-    "Task2WarmupStatus",
-    "Task2PredictionMetrics",
-    "Task2RuntimeStatus",
-    "Task2WarmupResponse",
-    "Task2HealthResponse",
 ]

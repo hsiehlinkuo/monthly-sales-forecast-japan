@@ -39,17 +39,10 @@ from .task1_api_service import (
     search_stores_payload,
 )
 from .task2_service import (
-    generate_mock_prediction,
-    get_candidate_stores_payload,
-    get_latest_prediction_metrics,
     get_prediction_result_payload,
     get_prediction_service,
-    get_task2_health_payload,
-    get_task2_runtime_status,
-    get_task2_warmup_status,
     list_prediction_results_payload,
     predict_new_store_api,
-    start_task2_warmup,
 )
 
 __all__ = [
@@ -91,14 +84,7 @@ __all__ = [
     "get_task1_runs_overview_payload",
     "get_task1_runs_dashboard_payload",
     "get_prediction_service",
-    "generate_mock_prediction",
     "predict_new_store_api",
-    "get_candidate_stores_payload",
     "get_prediction_result_payload",
     "list_prediction_results_payload",
-    "get_task2_health_payload",
-    "get_task2_runtime_status",
-    "get_latest_prediction_metrics",
-    "start_task2_warmup",
-    "get_task2_warmup_status",
 ]

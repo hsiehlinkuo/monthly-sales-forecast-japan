@@ -21,7 +21,6 @@ class Task2FaissServiceTests(unittest.TestCase):
     def setUp(self):
         self.tmpdir = tempfile.TemporaryDirectory()
         self.service = FAISSVectorService(
-            index_path=f"{self.tmpdir.name}/missing.faiss",
             metadata_path=f"{self.tmpdir.name}/missing.csv",
         )
         self.service.metadata = pd.DataFrame(
@@ -145,7 +144,6 @@ class Task2FaissServiceTests(unittest.TestCase):
         ).to_csv(traffic_path, index=False)
 
         service = FAISSVectorService(
-            index_path=f"{self.tmpdir.name}/missing-index.faiss",
             metadata_path=metadata_path,
         )
 

@@ -16,6 +16,15 @@ from .llm_components import (
 )
 
 
+def _round_money(value) -> int:
+    try:
+        if value is None:
+            return 0
+        return int(round(float(value)))
+    except (TypeError, ValueError):
+        return 0
+
+
 class LLMPredictionService:
     """LLM预测服务"""
 
@@ -109,7 +118,9 @@ class LLMPredictionService:
     def _build_timeout_prediction(reference_store: SimilarStore, message: str) -> dict:
         return {
             "reference_store": reference_store.store_name,
-            "reference_sales": reference_store.avg_sales,
+            "reference_sales": _round_money(
+                reference_store.ml_reference_prediction or reference_store.avg_sales
+            ),
             "similarity_score": reference_store.similarity_score,
             "prediction_text": f"TIMEOUT: {message}",
         }
@@ -322,7 +333,9 @@ class LLMPredictionService:
 
         return {
             "reference_store": reference_store.store_name,
-            "reference_sales": reference_store.avg_sales,
+            "reference_sales": _round_money(
+                reference_store.ml_reference_prediction or reference_store.avg_sales
+            ),
             "similarity_score": reference_store.similarity_score,
             "prediction_text": str(result_text),
         }

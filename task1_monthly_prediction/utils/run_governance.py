@@ -64,21 +64,26 @@ def _compact_state_for_checkpoint(state: Dict) -> Dict:
 
 
 def _git_snapshot() -> Dict:
-    try:
-        commit = subprocess.check_output(
-            ["git", "rev-parse", "HEAD"], cwd=str(PROJECT_ROOT), text=True
-        ).strip()
-        short = subprocess.check_output(
-            ["git", "rev-parse", "--short", "HEAD"], cwd=str(PROJECT_ROOT), text=True
-        ).strip()
-        dirty = bool(
-            subprocess.check_output(
-                ["git", "status", "--porcelain"], cwd=str(PROJECT_ROOT), text=True
-            ).strip()
-        )
-        return {"commit": commit, "short": short, "dirty": dirty}
-    except Exception:
-        return {"commit": None, "short": None, "dirty": None}
+    def _run_git(*args: str) -> Optional[str]:
+        try:
+            result = subprocess.run(
+                ["git", *args],
+                cwd=str(PROJECT_ROOT),
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+        except Exception:
+            return None
+        if result.returncode != 0:
+            return None
+        return result.stdout.strip()
+
+    commit = _run_git("rev-parse", "HEAD")
+    short = _run_git("rev-parse", "--short", "HEAD")
+    status = _run_git("status", "--porcelain")
+    dirty = None if status is None else bool(status)
+    return {"commit": commit, "short": short, "dirty": dirty}
 
 
 def emit_active_event(event_type: str, **fields) -> None:

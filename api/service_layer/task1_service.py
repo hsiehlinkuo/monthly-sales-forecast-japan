@@ -24,12 +24,17 @@ from .task1_components.report_loading import (
 
 # 导入任务1的API适配器
 try:
-    from task1_monthly_prediction.api_adapter import quick_predict_async, run_prediction_async
+    from task1_monthly_prediction.api_adapter import (
+        PredictionWorkflowError,
+        quick_predict_async,
+        run_prediction_async,
+    )
 
     TASK1_AVAILABLE = True
 except ImportError as e:
     log_warning(f"无法导入任务1模块: {e}")
     TASK1_AVAILABLE = False
+    PredictionWorkflowError = RuntimeError
     quick_predict_async = None
     run_prediction_async = None
 

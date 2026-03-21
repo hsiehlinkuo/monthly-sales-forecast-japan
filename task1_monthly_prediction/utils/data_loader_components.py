@@ -6,6 +6,11 @@ from __future__ import annotations
 
 from typing import Any, Dict, Iterable, Optional
 
+try:
+    from utils.task1_prompt_registry import select_prompt_type_by_capabilities
+except ModuleNotFoundError:
+    from task1_monthly_prediction.utils.task1_prompt_registry import select_prompt_type_by_capabilities
+
 
 def choose_prompt_type(
     *,
@@ -17,15 +22,12 @@ def choose_prompt_type(
     """
     按可用性选择Prompt类型。
     """
-    if has_satellite and has_traffic and has_promotion:
-        return "输入32"
-    if has_satellite and has_traffic:
-        return "输入42"
-    if has_satellite and has_promotion:
-        return "输入52"
-    if has_satellite:
-        return "输入22"
-    return no_satellite_prompt
+    return select_prompt_type_by_capabilities(
+        has_satellite=has_satellite,
+        has_traffic=has_traffic,
+        has_promotion=has_promotion,
+        no_satellite_prompt=no_satellite_prompt,
+    )
 
 
 def has_traffic_in_sales_json(sales_json: Optional[Dict[str, Any]], has_traffic_flag: bool) -> bool:

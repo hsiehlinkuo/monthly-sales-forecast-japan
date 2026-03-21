@@ -69,6 +69,7 @@ class SimilarStore(BaseModel):
     avg_sales: float
     satellite_image_path: str
     predicted_sales: Optional[float] = None  # LLM基于此店铺的预测值
+    ml_reference_prediction: Optional[float] = None  # RF相似店筛选阶段的ML参考值
     latitude: Optional[float] = None
     longitude: Optional[float] = None
     
@@ -97,3 +98,5 @@ class PredictionResult(BaseModel):
     top5_avg: float  # 前5个店铺预测的平均值
     similar_stores: list[SimilarStore]  # Top5相似店铺（包含各自的预测值）
     reasoning: str  # 综合推理过程
+    selection_target_prediction: Optional[float] = None
+    selection_artifacts: Optional[dict] = None

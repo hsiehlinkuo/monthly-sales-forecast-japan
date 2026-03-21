@@ -119,21 +119,6 @@ if os.getenv("ENABLE_DOUBLE_API_PREFIX_ALIAS", "true").lower() == "true":
         include_in_schema=False,
     )
 
-
-@app.on_event("startup")
-async def task2_startup_warmup():
-    """
-    可选的任务2后台预热。
-    默认关闭，开启方式：TASK2_WARMUP_ON_STARTUP=true
-    """
-    if os.getenv("TASK2_WARMUP_ON_STARTUP", "false").lower() != "true":
-        return
-
-    from .service_layer.task2_service import start_task2_warmup
-
-    start_task2_warmup(force=False, background=True)
-
-
 @app.get("/")
 async def root():
     return {

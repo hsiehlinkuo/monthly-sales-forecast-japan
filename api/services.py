@@ -18,38 +18,4 @@ if os.getenv("API_WARN_COMPAT_IMPORTS", "false").lower() == "true":
         stacklevel=2,
     )
 
-
-def _warn_legacy_task2(name: str) -> None:
-    warnings.warn(
-        f"`api.services.{name}` 为旧版兼容接口，建议迁移到 /api/v1/newstore 新接口",
-        DeprecationWarning,
-        stacklevel=2,
-    )
-
-
-def create_new_store(*args, **kwargs):
-    _warn_legacy_task2("create_new_store")
-    from .service_layer.task2_legacy_service import create_new_store as _impl
-
-    return _impl(*args, **kwargs)
-
-
-def find_similar_stores(*args, **kwargs):
-    _warn_legacy_task2("find_similar_stores")
-    from .service_layer.task2_legacy_service import find_similar_stores as _impl
-
-    return _impl(*args, **kwargs)
-
-
-def predict_new_store(*args, **kwargs):
-    _warn_legacy_task2("predict_new_store")
-    from .service_layer.task2_legacy_service import predict_new_store as _impl
-
-    return _impl(*args, **kwargs)
-
-
-__all__ = list(_service_layer_all) + [
-    "create_new_store",
-    "find_similar_stores",
-    "predict_new_store",
-]
+__all__ = list(_service_layer_all)

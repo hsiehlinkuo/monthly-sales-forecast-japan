@@ -6,6 +6,12 @@ from typing import Optional
 from ...models.store import PredictionResult
 
 
+def _round_money(value):
+    if value is None:
+        return None
+    return int(round(float(value)))
+
+
 def build_prediction_result_payload(
     result: PredictionResult, request_data: dict, satellite_image_path: str
 ) -> dict:
@@ -46,20 +52,23 @@ def build_prediction_result_payload(
             "poi_counts": poi_counts,
         },
         "prediction_results": {
-            "top1_prediction": float(result.top1_prediction),
-            "top2_avg": float(result.top2_avg),
-            "top3_avg": float(result.top3_avg),
-            "top4_avg": float(result.top4_avg),
-            "top5_avg": float(result.top5_avg),
+            "top1_prediction": _round_money(result.top1_prediction),
+            "top2_avg": _round_money(result.top2_avg),
+            "top3_avg": _round_money(result.top3_avg),
+            "top4_avg": _round_money(result.top4_avg),
+            "top5_avg": _round_money(result.top5_avg),
+            "selection_target_prediction": _round_money(result.selection_target_prediction),
         },
+        "selection_artifacts": result.selection_artifacts or {},
         "similar_stores": [
             {
                 "rank": i + 1,
                 "store_id": store.store_id,
                 "store_name": store.store_name,
                 "similarity_score": float(store.similarity_score),
-                "actual_avg_sales": float(store.avg_sales),
-                "predicted_sales": float(store.predicted_sales) if store.predicted_sales else None,
+                "actual_avg_sales": _round_money(store.avg_sales),
+                "predicted_sales": _round_money(store.predicted_sales),
+                "ml_reference_prediction": _round_money(store.ml_reference_prediction),
                 "location": {
                     "store_location": store.store_location,
                     "store_type": store.store_type,
@@ -105,4 +114,3 @@ def save_prediction_result(
     with open(output_file, "w", encoding="utf-8") as f:
         json.dump(payload, f, ensure_ascii=False, indent=2)
     return output_file
-

@@ -6,7 +6,6 @@ import json
 from typing import Dict, List, Optional
 
 try:
-    from config import PROMPT_ROOT
     from utils.prompt_builder_components import (
         build_prediction_input_text,
         build_prediction_tail_text,
@@ -15,8 +14,8 @@ try:
         should_include_promotion,
         should_include_satellite,
     )
+    from utils.task1_prompt_registry import get_prompt_spec
 except ModuleNotFoundError:
-    from task1_monthly_prediction.config import PROMPT_ROOT
     from task1_monthly_prediction.utils.prompt_builder_components import (
         build_prediction_input_text,
         build_prediction_tail_text,
@@ -25,6 +24,7 @@ except ModuleNotFoundError:
         should_include_promotion,
         should_include_satellite,
     )
+    from task1_monthly_prediction.utils.task1_prompt_registry import get_prompt_spec
 
 
 class PromptBuilder:
@@ -38,18 +38,20 @@ class PromptBuilder:
             prompt_type: Prompt类型（输入11/12/22/32/42/52）
         """
         self.prompt_type = prompt_type
+        self.spec = get_prompt_spec(prompt_type)
         self.template = self._load_template()
     
     def _load_template(self) -> str:
         """加载Prompt模板"""
-        # 提取数字部分
-        num = self.prompt_type.replace("输入", "")
-        prompt_file = PROMPT_ROOT / f"input_{num}" / f"input_Prompt_{num}.md"
+        prompt_file = self.spec.template_path
         
-        if not prompt_file.exists():
+        from pathlib import Path
+
+        prompt_path = Path(prompt_file)
+        if not prompt_path.exists():
             raise FileNotFoundError(f"Prompt模板不存在: {prompt_file}")
         
-        with open(prompt_file, "r", encoding="utf-8") as f:
+        with open(prompt_path, "r", encoding="utf-8") as f:
             content = f.read()
         
         # 提取<Role>到</Instruction>之间的内容
@@ -123,8 +125,10 @@ class PromptBuilder:
     
     def _load_reflection_template(self) -> str:
         """加载反思Prompt模板"""
+        from pathlib import Path
+
         num = self.prompt_type.replace("输入", "")
-        reflection_file = PROMPT_ROOT / f"input_{num}" / "reflection_sample.json"
+        reflection_file = Path(self.spec.template_path).with_name("reflection_sample.json")
         
         if not reflection_file.exists():
             return ""
@@ -182,8 +186,9 @@ Please analyze why your prediction was wrong, and provide a corrected analysis.
     ) -> List[Dict]:
         """构建正确预测的记录消息 - 使用原始模板"""
         # 加载原始反思模板（true版本格式相同）
-        num = self.prompt_type.replace("输入", "")
-        reflection_file = PROMPT_ROOT / f"input_{num}" / "reflection_sample_true.json"
+        from pathlib import Path
+
+        reflection_file = Path(self.spec.template_path).with_name("reflection_sample_true.json")
         
         reflection_template = ""
         if reflection_file.exists():

@@ -83,14 +83,15 @@ class Task2LlmComponentsTests(unittest.TestCase):
 
         prompt = build_prediction_prompt(new_store_attrs, store)
         self.assertIn("参考店A", prompt)
-        self.assertIn("¥1,234,567 JPY/month", prompt)
-        self.assertIn('"population around the store (demand proxy)": 98765', prompt)
+        self.assertIn("1234567 units/month", prompt)
+        self.assertIn('"crowd flow around the store": 98765', prompt)
         self.assertIn('"store location category": "駅前"', prompt)
         self.assertIn('"store type / building form": "Roadside"', prompt)
         self.assertIn('"located in complex facility": "No"', prompt)
         self.assertIn('"parking availability": "Yes"', prompt)
-        self.assertIn('"industrial and logistics POI count": 2', prompt)
-        self.assertIn('"retail and dining POI count": 4', prompt)
+        self.assertIn('"sales floor area": 120', prompt)
+        self.assertIn("Machine Learning Model Forecast (numeric):", prompt)
+        self.assertIn("<Sample>", prompt)
 
 
 if __name__ == "__main__":

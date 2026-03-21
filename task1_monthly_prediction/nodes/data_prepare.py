@@ -11,9 +11,11 @@
 try:
     from state import GraphState, ShopData
     from utils.data_loader import DataLoader
+    from utils.monthly_feature_store import MonthlyFeatureStore
 except ModuleNotFoundError:
     from task1_monthly_prediction.state import GraphState, ShopData
     from task1_monthly_prediction.utils.data_loader import DataLoader
+    from task1_monthly_prediction.utils.monthly_feature_store import MonthlyFeatureStore
 
 
 def prepare_data(state: GraphState) -> dict:
@@ -57,28 +59,17 @@ def prepare_data(state: GraphState) -> dict:
         
         # 3. 检测已有的JSON文件
         # 优先复用data_check阶段的统计，避免重复遍历目录。
-        processed_report = data_report.get("processed", {}) if data_report else {}
-        sales_json_count = processed_report.get("sales_json", {}).get("count")
-        promo_json_count = processed_report.get("promotion_json", {}).get("count")
-        sales_parquet_exists = processed_report.get("sales_json", {}).get("parquet", False)
-        promo_parquet_exists = processed_report.get("promotion_json", {}).get("parquet", False)
-
-        if sales_json_count is None:
-            sales_json_count = len(list(loader.sales_dir.glob("*.json"))) if loader.sales_dir.exists() else 0
-        if promo_json_count is None:
-            promo_json_count = len(list(loader.promotion_dir.glob("*.json"))) if loader.promotion_dir.exists() else 0
-        if not sales_parquet_exists:
-            sales_parquet_exists = loader.sales_parquet_path.exists()
-        if not promo_parquet_exists:
-            promo_parquet_exists = loader.promotion_parquet_path.exists()
-        print(f"[prepare_data] 已有销量JSON文件: {sales_json_count}个")
-        print(f"[prepare_data] 已有促销JSON文件: {promo_json_count}个")
-        print(f"[prepare_data] 销量Parquet: {'✓' if sales_parquet_exists else '✗'}")
-        print(f"[prepare_data] 促销Parquet: {'✓' if promo_parquet_exists else '✗'}")
+        feature_rows = MonthlyFeatureStore.get_shop_rows(shop_id)
+        feature_row_count = len(feature_rows)
+        traffic_month_count = int(feature_rows["has_traffic"].fillna(False).sum()) if feature_row_count else 0
+        promo_month_count = int(feature_rows["has_promotion"].fillna(False).sum()) if feature_row_count else 0
+        print(f"[prepare_data] 标准化月度特征行数: {feature_row_count}")
+        print(f"[prepare_data] 含人流月份数: {traffic_month_count}")
+        print(f"[prepare_data] 含促销月份数: {promo_month_count}")
         
-        if sales_json_count == 0 and not sales_parquet_exists:
-            print(f"[prepare_data] 警告: 未找到销量JSON文件")
-            return {"error": f"未找到店铺 {shop_name} 的销量JSON文件"}
+        if feature_row_count == 0:
+            print(f"[prepare_data] 警告: 未找到标准化月度特征")
+            return {"error": f"未找到店铺 {shop_name} 的标准化月度特征"}
         
         # 4. 选择Prompt类型
         prompt_type = loader.select_prompt_type(availability)
@@ -96,7 +87,7 @@ def prepare_data(state: GraphState) -> dict:
             shop_name=shop_name,
             has_satellite=availability["satellite"],
             has_traffic=availability["traffic"],
-            has_promotion=availability["promotion"] and promo_json_count > 0,
+            has_promotion=availability["promotion"],
             prompt_type=prompt_type,
         )
         

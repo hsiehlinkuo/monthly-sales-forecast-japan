@@ -43,7 +43,6 @@ class Settings:
         self.OPENAI_API_KEY: Optional[str] = os.getenv("OPENAI_API_KEY")
         self.OPENAI_BASE_URL: Optional[str] = os.getenv("OPENAI_BASE_URL")
         self.OPENAI_MODEL: Optional[str] = os.getenv("OPENAI_MODEL")
-        self.FAISS_INDEX_PATH: str = os.getenv("FAISS_INDEX_PATH", "vector_db/faiss_index.faiss")
         self.METADATA_PATH: str = os.getenv("METADATA_PATH", "vector_db/store_metadata.csv")
         
         # ============================================

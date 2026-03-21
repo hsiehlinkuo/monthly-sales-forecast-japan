@@ -35,7 +35,7 @@ def parse_llm_output(llm_text: str) -> dict:
             result = {}
             predicted_sales = parsed.get("predicted monthly average sales of the new store")
             if predicted_sales:
-                result["top1_prediction"] = float(predicted_sales)
+                result["top1_prediction"] = float(round(float(predicted_sales)))
 
             reasoning = parsed.get("reasoning for the monthly average sales of the new store", [])
             if isinstance(reasoning, list):
@@ -75,7 +75,7 @@ def aggregate_llm_predictions(
             continue
 
         if i < len(similar_stores):
-            similar_stores[i].predicted_sales = predicted
+            similar_stores[i].predicted_sales = float(round(float(predicted)))
 
         parsed_predictions.append(
             {
@@ -83,7 +83,7 @@ def aggregate_llm_predictions(
                 "reference_store": pred.get("reference_store"),
                 "reference_sales": pred.get("reference_sales"),
                 "similarity_score": pred.get("similarity_score"),
-                "predicted_sales": predicted,
+                "predicted_sales": float(round(float(predicted))),
                 "reasoning": parsed.get("reasoning", ""),
             }
         )
@@ -111,19 +111,23 @@ def aggregate_llm_predictions(
             parsed_predictions=parsed_predictions,
         )
 
-    avg_sales = [float(s.avg_sales) for s in similar_stores]
-    top1 = avg_sales[0] if avg_sales else 0.0
-    top2 = _safe_mean(avg_sales[:2], top1)
-    top3 = _safe_mean(avg_sales[:3], top2)
-    top4 = _safe_mean(avg_sales[:4], top3)
-    top5 = _safe_mean(avg_sales[:5], top4)
+    baseline_values = [
+        float(s.ml_reference_prediction)
+        if getattr(s, "ml_reference_prediction", None) is not None
+        else float(s.avg_sales)
+        for s in similar_stores
+    ]
+    top1 = baseline_values[0] if baseline_values else 0.0
+    top2 = _safe_mean(baseline_values[:2], top1)
+    top3 = _safe_mean(baseline_values[:3], top2)
+    top4 = _safe_mean(baseline_values[:4], top3)
+    top5 = _safe_mean(baseline_values[:5], top4)
     return AggregatedPredictionSummary(
         top1_prediction=top1,
         top2_avg=top2,
         top3_avg=top3,
         top4_avg=top4,
         top5_avg=top5,
-        combined_reasoning="LLM prediction failed, using similarity-based baseline.",
+        combined_reasoning="LLM prediction failed, using RF selection baseline.",
         parsed_predictions=[],
     )
-
