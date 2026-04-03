@@ -47,7 +47,6 @@ from .task2 import (
     NewStorePredictionAPIResponse,
     Task2PredictionListItemLocation,
     Task2PredictionListItem,
-    Task2PredictionListResponse,
 )
 
 __all__ = [
@@ -97,5 +96,4 @@ __all__ = [
     "NewStorePredictionAPIResponse",
     "Task2PredictionListItemLocation",
     "Task2PredictionListItem",
-    "Task2PredictionListResponse",
 ]

@@ -112,6 +112,28 @@ class Task1ApiServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(payload["status"], "success")
         self.assertIn("evaluation", payload)
 
+    async def test_predict_now_payload_uses_input_code_specific_artifact(self):
+        bg = _FakeBackgroundTasks()
+        with tempfile.TemporaryDirectory() as tmp:
+            predictions_root = Path(tmp)
+            (predictions_root / "330155_42_evaluation.json").write_text(
+                json.dumps({"summary": {"train_samples": 2}}, ensure_ascii=False),
+                encoding="utf-8",
+            )
+            with patch.object(svc, "TASK1_AVAILABLE", True), patch.object(
+                svc,
+                "PREDICTIONS_ROOT",
+                predictions_root,
+            ):
+                payload = await svc.predict_now_payload(
+                    "330155",
+                    skip_train=True,
+                    input_code="42",
+                    background_tasks=bg,
+                )
+        self.assertEqual(payload["status"], "success")
+        self.assertEqual(payload["evaluation"]["summary"]["train_samples"], 2)
+
     async def test_predict_now_payload_uses_workflow_error_detail(self):
         with patch.object(svc, "TASK1_AVAILABLE", True), patch.object(
             svc,
@@ -142,6 +164,11 @@ class Task1ApiServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(started[0][0], "330155")
         self.assertIs(started[0][1], bg)
         self.assertFalse(started[0][2])
+
+    def test_get_prediction_status_payload_rejects_invalid_input_code(self):
+        with self.assertRaises(HTTPException) as ctx:
+            svc.get_prediction_status_payload("330155", input_code="99")
+        self.assertEqual(ctx.exception.status_code, 400)
 
     def test_list_task1_runs_payload_and_filter(self):
         with tempfile.TemporaryDirectory() as tmp:

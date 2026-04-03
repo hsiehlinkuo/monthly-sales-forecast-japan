@@ -15,6 +15,8 @@ class _CapturePredictService:
     async def predict(self, backend_data):
         self.received = backend_data
         return SimpleNamespace(
+            new_store_id="NS_CREATED_1",
+            prediction_time="2026-01-01T00:00:00",
             similar_stores=[
                 SimpleNamespace(
                     store_id="330155",
@@ -30,6 +32,7 @@ class _CapturePredictService:
             top3_avg=6700000.0,
             top4_avg=6600000.0,
             top5_avg=6500000.0,
+            reasoning="full reasoning text",
         )
 
 
@@ -70,6 +73,26 @@ class Task2PredictEndpointTests(unittest.TestCase):
 
         self.assertEqual(resp.status_code, 200)
         payload = resp.json()
+        self.assertEqual(payload["storeId"], "NS_CREATED_1")
+        self.assertEqual(payload["storeName"], "NS_CREATED_1")
+        self.assertEqual(payload["generatedAt"], "2026-01-01T00:00:00")
+        self.assertEqual(payload["predictionTime"], "2026-01-01T00:00:00")
+        self.assertEqual(payload["finalPredictionSales"], 6800000.0)
+        self.assertEqual(payload["errorMetrics"]["wmape"], 0.0)
+        self.assertEqual(payload["monthlyData"][0]["month"], "FINAL")
+        self.assertEqual(payload["monthlyData"][0]["predictionSales"], 6800000.0)
+        self.assertEqual(payload["predictionSummary"]["top1Prediction"], 7000000.0)
+        self.assertEqual(payload["characteristics"]["storeLocation"], "商店街")
+        self.assertEqual(payload["characteristics"]["storeType"], "Building")
+        self.assertEqual(payload["poiCounts"]["office"], 25.0)
+        self.assertEqual(payload["location"]["latitude"], 35.6762)
+        self.assertEqual(payload["location"]["longitude"], 139.6503)
+        self.assertEqual(payload["similarStores"][0]["storeId"], "330155")
+        self.assertEqual(payload["similarStores"][0]["avgSales"], 6900000.0)
+        self.assertEqual(payload["similarStores"][0]["predictedSales"], 7000000.0)
+        self.assertEqual(payload["store_id"], "NS_CREATED_1")
+        self.assertEqual(payload["prediction_time"], "2026-01-01T00:00:00")
+        self.assertEqual(payload["reasoning"], "full reasoning text")
         self.assertEqual(payload["top1_prediction"], 7000000.0)
         self.assertEqual(payload["top2_avg"], 6800000.0)
         self.assertEqual(payload["top3_avg"], 6700000.0)
@@ -194,6 +217,26 @@ class Task2PredictEndpointTests(unittest.TestCase):
                 },
                 "poiCounts": {
                     "office": -1,
+                },
+            },
+        )
+
+        self.assertEqual(resp.status_code, 422)
+
+    def test_predict_endpoint_422_when_store_location_is_unknown(self):
+        resp = self.client.post(
+            "/api/v1/newstore/predict",
+            json={
+                "latitude": 35.0,
+                "longitude": 139.0,
+                "characteristics": {
+                    "population": 1000,
+                    "storeLocation": "9",
+                    "storeType": "1",
+                    "complexFacilities": "有",
+                    "parkingAvailable": "有",
+                    "storefrontArea": 80,
+                    "rent": 200000,
                 },
             },
         )

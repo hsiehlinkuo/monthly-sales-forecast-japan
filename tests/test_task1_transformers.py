@@ -20,6 +20,12 @@ class Task1TransformersTests(unittest.TestCase):
                     "predicted_level": 5,
                 }
             ],
+            "predict_results_with_reflection": [
+                {
+                    "next_month": "202402",
+                    "reasoning": ["完整推理1", "完整推理2"],
+                }
+            ],
         }
         out = transform_report_to_frontend_format(raw)
         self.assertEqual(out["storeId"], "330155")
@@ -27,6 +33,7 @@ class Task1TransformersTests(unittest.TestCase):
         self.assertEqual(out["errorMetrics"]["mae"], 1.2)
         self.assertEqual(out["monthlyData"][0]["month"], "202402")
         self.assertEqual(out["monthlyData"][0]["predictionSales"], 123456.0)
+        self.assertEqual(out["monthlyData"][0]["reasoning"], ["完整推理1", "完整推理2"])
 
     def test_transform_report_to_frontend_format_falls_back_to_month_when_next_month_missing(self):
         raw = {
@@ -45,6 +52,24 @@ class Task1TransformersTests(unittest.TestCase):
         }
         out = transform_report_to_frontend_format(raw)
         self.assertEqual(out["monthlyData"][0]["month"], "202401")
+
+    def test_transform_report_to_frontend_format_falls_back_to_predicted_level_when_reasoning_missing(self):
+        raw = {
+            "shop_id": "330155",
+            "shop_name": "蒲田店",
+            "predict_reflection_metrics": {"mae": 1.2, "mape": 0.3, "wmape": 0.4},
+            "predict_results_with_sales": [
+                {
+                    "next_month": "202402",
+                    "predicted_sales": 123456.0,
+                    "actual_sales": 120000.0,
+                    "predicted_level": 5,
+                }
+            ],
+            "predict_results_with_reflection": [],
+        }
+        out = transform_report_to_frontend_format(raw)
+        self.assertEqual(out["monthlyData"][0]["reasoning"], ["Predicted level: 5"])
 
     def test_transform_report_format_current_schema_path(self):
         raw = {

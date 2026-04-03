@@ -12,6 +12,7 @@ from api.schemas import NewStorePredictionAPIResponse, NewStoreRequest
 from .runtime import PROJECT_ROOT
 from .task2_components.predict_flow import predict_new_store_api as _predict_new_store_api_impl
 from .task2_components.prediction_files import (
+    delete_prediction_result_payload as _delete_prediction_result_payload_impl,
     get_prediction_result_payload as _get_prediction_result_payload_impl,
     list_prediction_results_payload as _list_prediction_results_payload_impl,
 )
@@ -157,5 +158,12 @@ def list_prediction_results_payload(limit: int, offset: int) -> Dict:
     return _list_prediction_results_payload_impl(
         limit=limit,
         offset=offset,
+        predictions_root=TASK2_PREDICTIONS_ROOT,
+    )
+
+
+def delete_prediction_result_payload(store_id: str) -> Dict:
+    return _delete_prediction_result_payload_impl(
+        store_id=store_id,
         predictions_root=TASK2_PREDICTIONS_ROOT,
     )

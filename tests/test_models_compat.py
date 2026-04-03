@@ -24,6 +24,9 @@ class ModelsCompatibilityTests(unittest.TestCase):
 
     def test_task2_response_schema_from_legacy_import(self):
         resp = NewStorePredictionAPIResponse(
+            storeId="NS_1",
+            storeName="NS_1",
+            generatedAt="2026-01-01T00:00:00",
             similar_stores=[
                 SimilarStoreAPI(
                     store_id="330155",
@@ -40,6 +43,8 @@ class ModelsCompatibilityTests(unittest.TestCase):
             top4_avg=6600000.0,
             top5_avg=6500000.0,
         )
+        self.assertEqual(resp.storeId, "NS_1")
+        self.assertEqual(resp.generatedAt, "2026-01-01T00:00:00")
         self.assertEqual(resp.similar_stores[0].store_id, "330155")
         self.assertGreater(resp.top1_prediction, 0)
 

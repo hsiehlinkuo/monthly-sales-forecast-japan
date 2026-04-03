@@ -572,6 +572,7 @@ class ParallelTrainingOptimizer:
         train_months: Optional[List[str]],
         predict_months: Optional[List[str]],
         skip_train: bool,
+        input_code: Optional[str],
         resume_run_id: Optional[str],
     ) -> Tuple[RunGovernance, GraphState]:
         params = build_parallel_run_params(
@@ -581,15 +582,20 @@ class ParallelTrainingOptimizer:
             predict_months=predict_months,
             skip_train=skip_train,
             max_workers=self.max_workers,
+            input_code=input_code,
         )
 
         if resume_run_id:
             gov = RunGovernance.attach_existing(resume_run_id)
             restored_state, _ = gov.load_latest_checkpoint()
-            state = restored_state if restored_state else create_initial_state(shop_name=shop_name, shop_id=shop_id)
+            state = restored_state if restored_state else create_initial_state(
+                shop_name=shop_name,
+                shop_id=shop_id,
+                input_code=input_code,
+            )
             self._rehydrate_satellite_payload_if_needed(state, gov)
         else:
-            state = create_initial_state(shop_name=shop_name, shop_id=shop_id)
+            state = create_initial_state(shop_name=shop_name, shop_id=shop_id, input_code=input_code)
             gov = RunGovernance.create_new(
                 shop_name=shop_name,
                 shop_id=shop_id,
@@ -648,6 +654,7 @@ class ParallelTrainingOptimizer:
         train_months: List[str] = None,
         predict_months: List[str] = None,
         skip_train: bool = False,
+        input_code: str = None,
         resume_run_id: str = None,
     ) -> GraphState:
         """运行全流程：训练并行 + 反思顺序 + 预测并行。"""
@@ -657,6 +664,7 @@ class ParallelTrainingOptimizer:
             train_months=train_months,
             predict_months=predict_months,
             skip_train=skip_train,
+            input_code=input_code,
             resume_run_id=resume_run_id,
         )
 
@@ -667,6 +675,7 @@ class ParallelTrainingOptimizer:
             train_months=train_months,
             predict_months=predict_months,
             skip_train=skip_train,
+            input_code=input_code,
         )
 
         print(f"[治理] run_id: {gov.run_id}")
@@ -688,6 +697,7 @@ class ParallelTrainingOptimizer:
         train_months: List[str] = None,
         predict_months: List[str] = None,
         skip_train: bool = False,
+        input_code: str = None,
         resume_run_id: str = None,
     ) -> GraphState:
         loop = asyncio.get_event_loop()
@@ -699,6 +709,7 @@ class ParallelTrainingOptimizer:
             train_months,
             predict_months,
             skip_train,
+            input_code,
             resume_run_id,
         )
 
@@ -709,6 +720,7 @@ def run_parallel_prediction_workflow(
     train_months: List[str] = None,
     predict_months: List[str] = None,
     skip_train: bool = False,
+    input_code: str = None,
     max_workers: int = 4,
     resume_run_id: str = None,
 ) -> GraphState:
@@ -729,6 +741,7 @@ def run_parallel_prediction_workflow(
         train_months=train_months,
         predict_months=predict_months,
         skip_train=skip_train,
+        input_code=input_code,
         resume_run_id=resume_run_id,
     )
 

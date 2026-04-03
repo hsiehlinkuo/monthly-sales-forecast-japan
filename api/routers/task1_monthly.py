@@ -62,12 +62,16 @@ async def get_store(store_id: str):
     "/prediction/{store_id}",
     response_model=Task1PredictionReportFrontend,
 )
-async def get_prediction(store_id: str, background_tasks: BackgroundTasks):
+async def get_prediction(
+    store_id: str,
+    background_tasks: BackgroundTasks,
+    input_code: str | None = Query(default=None, description="数据/Prompt选择码，如11/12/22/32/42/52"),
+):
     """
     获取店铺预测报告
     """
     try:
-        return get_prediction_or_start_payload(store_id, background_tasks)
+        return get_prediction_or_start_payload(store_id, background_tasks, input_code=input_code)
     except HTTPException:
         raise
     except Exception as exc:
@@ -83,23 +87,35 @@ async def batch_prediction(request: BatchPredictionRequest, background_tasks: Ba
 
 
 @router.post("/prediction/{store_id}/generate", response_model=Task1PredictionLifecycleResponse)
-async def trigger_prediction_generation(store_id: str, background_tasks: BackgroundTasks):
+async def trigger_prediction_generation(
+    store_id: str,
+    background_tasks: BackgroundTasks,
+    input_code: str | None = Query(default=None, description="数据/Prompt选择码，如11/12/22/32/42/52"),
+):
     """
     触发预测报告生成（异步）
     """
-    return schedule_prediction_generation(store_id, background_tasks)
+    return schedule_prediction_generation(store_id, background_tasks, input_code=input_code)
 
 
 @router.get("/prediction/{store_id}/status", response_model=Task1PredictionLifecycleResponse)
-async def check_prediction_status(store_id: str):
+async def check_prediction_status(
+    store_id: str,
+    input_code: str | None = Query(default=None, description="数据/Prompt选择码，如11/12/22/32/42/52"),
+):
     """
     检查预测报告状态
     """
-    return get_prediction_status_payload(store_id)
+    return get_prediction_status_payload(store_id, input_code=input_code)
 
 
 @router.post("/prediction/{store_id}/predict-now", response_model=Task1PredictNowResponse)
-async def predict_now(store_id: str, background_tasks: BackgroundTasks, skip_train: bool = True):
+async def predict_now(
+    store_id: str,
+    background_tasks: BackgroundTasks,
+    skip_train: bool = True,
+    input_code: str | None = Query(default=None, description="数据/Prompt选择码，如11/12/22/32/42/52"),
+):
     """
     实时预测 - 直接调用LangGraph工作流
     """
@@ -107,6 +123,7 @@ async def predict_now(store_id: str, background_tasks: BackgroundTasks, skip_tra
         return await predict_now_payload(
             store_id=store_id,
             skip_train=skip_train,
+            input_code=input_code,
             background_tasks=background_tasks,
         )
     except HTTPException:
@@ -119,6 +136,7 @@ async def predict_now(store_id: str, background_tasks: BackgroundTasks, skip_tra
 async def get_prediction_process(
     store_id: str,
     background_tasks: BackgroundTasks,
+    input_code: str | None = Query(default=None, description="数据/Prompt选择码，如11/12/22/32/42/52"),
     auto_start: bool = Query(default=True, description="报告不存在时是否自动触发后台生成"),
     events_limit: int = Query(default=200, ge=1, le=2000, description="事件返回上限"),
     events_offset: int = Query(default=0, ge=0, description="事件偏移量"),
@@ -129,6 +147,7 @@ async def get_prediction_process(
     return get_prediction_process_payload(
         store_id=store_id,
         background_tasks=background_tasks,
+        input_code=input_code,
         auto_start=auto_start,
         events_limit=events_limit,
         events_offset=events_offset,

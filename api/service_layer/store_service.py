@@ -7,6 +7,11 @@ from api.schemas import Store
 
 from .runtime import DATA_ROOT
 
+try:
+    from task1_monthly_prediction.utils.monthly_feature_store import MonthlyFeatureStore
+except ImportError:  # pragma: no cover - 保持服务启动韧性
+    MonthlyFeatureStore = None
+
 
 DEFAULT_SHOPS = {
     "330155": {
@@ -117,10 +122,65 @@ def load_shop_info() -> dict:
         }
 
 
+def _build_available_input_codes(
+    *,
+    has_satellite: bool,
+    has_traffic: bool,
+    has_promotion: bool,
+) -> list[str]:
+    codes = ["11", "12"]
+    if has_satellite:
+        codes.append("22")
+    if has_satellite and has_traffic and has_promotion:
+        codes.append("32")
+    if has_satellite and has_traffic:
+        codes.append("42")
+    if has_satellite and has_promotion:
+        codes.append("52")
+    return codes
+
+
+def _get_store_capabilities(store_id: str) -> dict:
+    fallback = {
+        "hasSatellite": False,
+        "hasTraffic": False,
+        "hasPromotion": False,
+        "availableInputCodes": ["11", "12"],
+    }
+    if MonthlyFeatureStore is None:
+        return fallback
+
+    try:
+        availability = MonthlyFeatureStore.get_shop_availability(store_id)
+    except Exception as exc:
+        log_error(f"读取店铺能力失败 {store_id}: {exc}")
+        return fallback
+
+    has_satellite = bool(availability.has_satellite)
+    has_traffic = bool(availability.has_traffic)
+    has_promotion = bool(availability.has_promotion)
+    return {
+        "hasSatellite": has_satellite,
+        "hasTraffic": has_traffic,
+        "hasPromotion": has_promotion,
+        "availableInputCodes": _build_available_input_codes(
+            has_satellite=has_satellite,
+            has_traffic=has_traffic,
+            has_promotion=has_promotion,
+        ),
+    }
+
+
+def _build_store(store_data: dict) -> Store:
+    merged = dict(store_data)
+    merged.update(_get_store_capabilities(str(store_data.get("storeId") or "")))
+    return Store(**merged)
+
+
 def get_all_stores() -> List[Store]:
     """获取所有店铺列表。"""
     shop_info = load_shop_info()
-    return [Store(**store) for store in shop_info.values()]
+    return [_build_store(store) for store in shop_info.values()]
 
 
 def get_store_by_id(store_id: str) -> Optional[Store]:
@@ -128,7 +188,7 @@ def get_store_by_id(store_id: str) -> Optional[Store]:
     shop_info = load_shop_info()
     store_data = shop_info.get(store_id)
     if store_data:
-        return Store(**store_data)
+        return _build_store(store_data)
     return None
 
 
@@ -150,6 +210,6 @@ def search_stores(keyword: str) -> List[Store]:
             or keyword_lower in address.lower()
             or keyword_lower in city.lower()
         ):
-            results.append(Store(**store_data))
+            results.append(_build_store(store_data))
 
     return results

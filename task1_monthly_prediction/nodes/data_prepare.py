@@ -11,10 +11,15 @@
 try:
     from state import GraphState, ShopData
     from utils.data_loader import DataLoader
+    from utils.input_selection import apply_selection_to_availability, get_input_selection
     from utils.monthly_feature_store import MonthlyFeatureStore
 except ModuleNotFoundError:
     from task1_monthly_prediction.state import GraphState, ShopData
     from task1_monthly_prediction.utils.data_loader import DataLoader
+    from task1_monthly_prediction.utils.input_selection import (
+        apply_selection_to_availability,
+        get_input_selection,
+    )
     from task1_monthly_prediction.utils.monthly_feature_store import MonthlyFeatureStore
 
 
@@ -33,6 +38,7 @@ def prepare_data(state: GraphState) -> dict:
     # 从state获取shop信息（由data_check节点设置）
     shop_name = state.get("shop_name")
     shop_id = state.get("shop_id")
+    input_code = state.get("input_code")
     data_report = state.get("data_report")
     
     print(f"\n{'='*50}")
@@ -55,7 +61,7 @@ def prepare_data(state: GraphState) -> dict:
             # 如果没有data_report，重新检测
             availability = loader.check_availability()
         
-        print(f"[prepare_data] 数据可用性: {availability}")
+        print(f"[prepare_data] 原始数据可用性: {availability}")
         
         # 3. 检测已有的JSON文件
         # 优先复用data_check阶段的统计，避免重复遍历目录。
@@ -71,13 +77,17 @@ def prepare_data(state: GraphState) -> dict:
             print(f"[prepare_data] 警告: 未找到标准化月度特征")
             return {"error": f"未找到店铺 {shop_name} 的标准化月度特征"}
         
-        # 4. 选择Prompt类型
-        prompt_type = loader.select_prompt_type(availability)
+        # 4. 根据前端选择裁剪可用性，并锁定Prompt类型
+        effective_availability = apply_selection_to_availability(availability, input_code)
+        selection = get_input_selection(input_code)
+        prompt_type = selection.prompt_type if selection else loader.select_prompt_type(effective_availability)
+        print(f"[prepare_data] input_code: {input_code or 'auto'}")
+        print(f"[prepare_data] 生效数据可用性: {effective_availability}")
         print(f"[prepare_data] 选择Prompt类型: {prompt_type}")
         
         # 5. 加载卫星图像
         satellite_base64 = None
-        if availability["satellite"]:
+        if effective_availability["satellite"]:
             print(f"[prepare_data] 加载卫星图像...")
             satellite_base64 = loader.load_satellite_base64()
         
@@ -85,10 +95,11 @@ def prepare_data(state: GraphState) -> dict:
         shop_data = ShopData(
             shop_id=shop_id,
             shop_name=shop_name,
-            has_satellite=availability["satellite"],
-            has_traffic=availability["traffic"],
-            has_promotion=availability["promotion"],
+            has_satellite=effective_availability["satellite"],
+            has_traffic=effective_availability["traffic"],
+            has_promotion=effective_availability["promotion"],
             prompt_type=prompt_type,
+            input_code=input_code,
         )
         
         print(f"[prepare_data] 数据准备完成")

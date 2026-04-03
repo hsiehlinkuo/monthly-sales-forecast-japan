@@ -12,6 +12,13 @@ class Store(BaseModel):
     address: Optional[str] = Field(None, description="地址（可能为空）")
     prefecture: Optional[str] = Field(None, description="都道府县（可能为空）")
     city: Optional[str] = Field(None, description="城市（可能为空）")
+    hasSatellite: bool = Field(False, description="是否有地图/卫星图数据")
+    hasTraffic: bool = Field(False, description="是否有人流数据")
+    hasPromotion: bool = Field(False, description="是否有促销数据")
+    availableInputCodes: list[str] = Field(
+        default_factory=lambda: ["11", "12"],
+        description="当前店铺可选的任务1预测方案编码",
+    )
 
     class Config:
         json_schema_extra = {
@@ -23,6 +30,9 @@ class Store(BaseModel):
                 "address": None,
                 "prefecture": None,
                 "city": None,
+                "hasSatellite": True,
+                "hasTraffic": True,
+                "hasPromotion": False,
+                "availableInputCodes": ["11", "12", "22", "42"],
             }
         }
-

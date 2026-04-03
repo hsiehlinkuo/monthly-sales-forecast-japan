@@ -1,12 +1,18 @@
 import asyncio
 import os
 import time
+from datetime import datetime
 from typing import Callable, TYPE_CHECKING
 
 from fastapi import HTTPException
 
 from api.logger import log_error, log_info
 from api.schemas import NewStorePredictionAPIResponse, NewStoreRequest, SimilarStoreAPI
+from task2_newstore_prediction.services.prediction_components.result_persistence import (
+    build_prediction_result_payload as build_task2_result_payload,
+)
+
+from .prediction_files import build_task2_frontend_payload
 
 if TYPE_CHECKING:
     from task2_newstore_prediction.services.prediction_service import NewStorePredictionService
@@ -158,13 +164,26 @@ def _to_prediction_api_response(result) -> NewStorePredictionAPIResponse:
 
     similar_stores = _enrich_reference_store_rows(similar_stores)
     return NewStorePredictionAPIResponse(
+        store_id=getattr(result, "new_store_id", None),
+        prediction_time=getattr(result, "prediction_time", None) or datetime.now().isoformat(),
         similar_stores=similar_stores,
         top1_prediction=top1,
         top2_avg=top2,
         top3_avg=top3,
         top4_avg=top4,
         top5_avg=top5,
+        reasoning=str(getattr(result, "reasoning", "") or ""),
     )
+
+
+def _to_prediction_report_response(result, backend_data: dict) -> NewStorePredictionAPIResponse:
+    raw_payload = build_task2_result_payload(
+        result=result,
+        request_data=backend_data,
+        satellite_image_path=None,
+    )
+    report_payload = build_task2_frontend_payload(raw_payload)
+    return NewStorePredictionAPIResponse(**report_payload)
 
 
 async def predict_new_store_api(
@@ -203,7 +222,7 @@ async def predict_new_store_api(
                 status_code=504,
                 detail=f"任务2预测超时: {exc}",
             ) from exc
-        return _to_prediction_api_response(result)
+        return _to_prediction_report_response(result, backend_data)
     except HTTPException as exc:
         raise
     except Exception as exc:

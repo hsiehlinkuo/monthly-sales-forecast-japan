@@ -21,6 +21,7 @@ class ShopData(TypedDict):
     has_traffic: bool        # 是否有人流数据
     has_promotion: bool      # 是否有促销数据
     prompt_type: str         # 选择的Prompt类型（输入11/12/22/32/42/52）
+    input_code: Optional[str]  # 前端指定的数据/Prompt选择码
 
 
 class MonthData(TypedDict):
@@ -31,6 +32,7 @@ class MonthData(TypedDict):
     trend: str                          # 趋势（upward/fluctuating/downward）
     actual_level: Optional[int]         # 真实销售等级（训练时有，预测时无）
     prompt_type: str                    # 该月份使用的Prompt类型
+    input_code: Optional[str]           # 本次运行使用的选择码
 
 
 class PredictionResult(TypedDict):
@@ -77,6 +79,7 @@ class GraphState(TypedDict):
     # ===== 输入参数 =====
     shop_name: str                      # 店铺名称（输入）
     shop_id: Optional[str]              # 店铺ID（自动获取）
+    input_code: Optional[str]           # 前端选择的数据/Prompt组合码
     
     # ===== 数据检查报告 =====
     data_report: Optional[Dict]         # 数据可用性检查报告
@@ -112,11 +115,16 @@ class GraphState(TypedDict):
     error: Optional[str]                # 错误信息
 
 
-def create_initial_state(shop_name: str = None, shop_id: str = None) -> GraphState:
+def create_initial_state(
+    shop_name: str = None,
+    shop_id: str = None,
+    input_code: str | None = None,
+) -> GraphState:
     """创建初始状态"""
     return GraphState(
         shop_name=shop_name or "",
         shop_id=shop_id,
+        input_code=input_code,
         data_report=None,
         shop_data=None,
         satellite_image_base64=None,

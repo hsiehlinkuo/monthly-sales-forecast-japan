@@ -11,9 +11,15 @@
 try:
     from state import GraphState, MonthData
     from utils.data_loader import DataLoader
+    from utils.input_selection import get_input_selection, trim_promotion_payload, trim_sales_payload
 except ModuleNotFoundError:
     from task1_monthly_prediction.state import GraphState, MonthData
     from task1_monthly_prediction.utils.data_loader import DataLoader
+    from task1_monthly_prediction.utils.input_selection import (
+        get_input_selection,
+        trim_promotion_payload,
+        trim_sales_payload,
+    )
 
 
 def load_month_data(state: GraphState) -> dict:
@@ -39,18 +45,27 @@ def load_month_data(state: GraphState) -> dict:
     try:
         loader = DataLoader(state["shop_name"])
         shop_data = state["shop_data"]
+        selection = get_input_selection(shop_data.get("input_code"))
         
         # 加载销量JSON
         sales_json = loader.load_sales_json(month)
         if not sales_json:
             print(f"[load_month] 警告: 找不到月份 {month} 的销量数据")
             return {"current_month_data": None}
+        sales_json = trim_sales_payload(
+            sales_json,
+            include_traffic=shop_data["has_traffic"],
+        )
         
         # 加载促销JSON（按月份检查）
         promotion_json = loader.load_promotion_json(month)
-        
+        promotion_json = trim_promotion_payload(
+            promotion_json,
+            include_promotion=shop_data["has_promotion"],
+        )
+
         # 按月份动态选择Prompt类型
-        prompt_type = loader.select_prompt_type_for_month(
+        prompt_type = selection.prompt_type if selection else loader.select_prompt_type_for_month(
             month=month,
             has_satellite=shop_data["has_satellite"],
             has_traffic=shop_data["has_traffic"]
@@ -84,6 +99,7 @@ def load_month_data(state: GraphState) -> dict:
             trend=trend,
             actual_level=actual_level,
             prompt_type=prompt_type,
+            input_code=shop_data.get("input_code"),
         )
         
         return {"current_month_data": month_data}

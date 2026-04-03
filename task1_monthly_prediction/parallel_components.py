@@ -87,6 +87,7 @@ def build_parallel_run_params(
     predict_months: Optional[List[str]],
     skip_train: bool,
     max_workers: int,
+    input_code: Optional[str] = None,
     pipeline_name: str = "parallel_train_reflect_seq_predict_parallel",
 ) -> Dict[str, Any]:
     """
@@ -99,6 +100,7 @@ def build_parallel_run_params(
         "predict_months": predict_months,
         "skip_train": skip_train,
         "max_workers": max_workers,
+        "input_code": input_code,
         "pipeline": pipeline_name,
     }
 
@@ -109,6 +111,7 @@ def apply_pipeline_inputs(
     train_months: Optional[List[str]],
     predict_months: Optional[List[str]],
     skip_train: bool,
+    input_code: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     将运行时输入覆盖到state，返回同一个state对象。
@@ -120,5 +123,8 @@ def apply_pipeline_inputs(
 
     if predict_months:
         state["predict_months"] = predict_months
+
+    if input_code is not None:
+        state["input_code"] = input_code
 
     return state

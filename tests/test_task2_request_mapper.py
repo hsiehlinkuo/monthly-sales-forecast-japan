@@ -11,6 +11,11 @@ from api.models import NewStoreRequest
 class Task2RequestMapperTests(unittest.TestCase):
     def test_normalize_store_location(self):
         cases = {
+            "0": "オフイス",
+            "1": "住宅",
+            "2": "商店街",
+            "3": "郊外",
+            "4": "駅前",
             "商业": "商店街",
             "商業": "商店街",
             "车站前": "駅前",
@@ -27,6 +32,7 @@ class Task2RequestMapperTests(unittest.TestCase):
 
     def test_normalize_store_type(self):
         cases = {
+            "0": "Building",
             "1": "Building",
             "2": "Roadside",
             "ビルイン": "Building",
@@ -69,6 +75,43 @@ class Task2RequestMapperTests(unittest.TestCase):
         self.assertEqual(payload["population"], 50000)
         self.assertEqual(payload["poi_counts"]["retail_dining"], 45)
         self.assertEqual(payload["poi_counts"]["industrial_logistics"], 8)
+
+    def test_build_backend_payload_accepts_vue_form_codes(self):
+        req = NewStoreRequest(
+            latitude=36.186652561596524,
+            longitude=138.18603515625003,
+            characteristics={
+                "population": 1,
+                "storeLocation": "1",
+                "storeType": "0",
+                "complexFacilities": "143",
+                "parkingAvailable": "0",
+                "storefrontArea": 1,
+                "rent": 2,
+                "frontageWidth": 2,
+                "buildingArea1F": 11,
+                "deliveryTime": 11,
+                "businessHours": 0,
+                "laundryAttached": "0",
+                "hotShowcase": "0",
+            },
+            poiCounts={
+                "other": 1,
+                "sportsLeisure": 1,
+                "educationCultureResearch": 1,
+            },
+        )
+
+        payload = build_task2_backend_payload(req)
+        self.assertEqual(payload["store_location"], "住宅")
+        self.assertEqual(payload["store_type"], "Building")
+        self.assertEqual(payload["complex_facilities"], "Yes")
+        self.assertEqual(payload["parking"], "Yes")
+        self.assertEqual(payload["selection_inputs"]["複合施設"], "有")
+        self.assertEqual(payload["selection_inputs"]["駐車場有無"], "有")
+        self.assertEqual(payload["selection_inputs"]["店舗タイプ"], "ビルイン")
+        self.assertEqual(payload["selection_inputs"]["ホットショーケース"], "1")
+        self.assertEqual(payload["selection_inputs"]["ランドリー併設"], "有")
 
     def test_build_backend_payload_yes_no_compat(self):
         req = NewStoreRequest(

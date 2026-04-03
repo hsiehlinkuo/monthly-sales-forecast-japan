@@ -1,11 +1,10 @@
 from fastapi import APIRouter, HTTPException, Query
 
-from api.schemas import (
-    NewStorePredictionAPIResponse,
-    NewStoreRequest,
-    Task2PredictionListResponse,
-)
+from typing import List
+
+from api.schemas import NewStorePredictionAPIResponse, NewStoreRequest, Task2PredictionListItem
 from api.service_layer.task2_service import (
+    delete_prediction_result_payload,
     get_prediction_result_payload,
     get_prediction_service as _get_prediction_service,
     list_prediction_results_payload,
@@ -35,7 +34,7 @@ async def predict_new_store(request: NewStoreRequest):
         raise HTTPException(status_code=500, detail=f"预测失败: {exc}") from exc
 
 
-@router.get("/predictions/{store_id}")
+@router.get("/predictions/{store_id}", response_model=NewStorePredictionAPIResponse)
 async def get_prediction_result(store_id: str):
     """
     获取指定店铺的预测结果
@@ -43,7 +42,15 @@ async def get_prediction_result(store_id: str):
     return get_prediction_result_payload(store_id)
 
 
-@router.get("/predictions", response_model=Task2PredictionListResponse)
+@router.delete("/predictions/{store_id}")
+async def delete_prediction_result(store_id: str):
+    """
+    删除指定店铺的预测结果
+    """
+    return delete_prediction_result_payload(store_id)
+
+
+@router.get("/predictions", response_model=List[Task2PredictionListItem])
 async def list_prediction_results(
     limit: int = Query(default=10, ge=1, le=100, description="返回数量限制"),
     offset: int = Query(default=0, ge=0, description="偏移量"),

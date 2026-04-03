@@ -1,6 +1,45 @@
 from typing import Any, Dict, List, Optional
 
-from pydantic import AliasChoices, BaseModel, Field, field_validator
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator
+
+_ALLOWED_STORE_LOCATION_VALUES = {
+    "0",
+    "1",
+    "2",
+    "3",
+    "4",
+    "住宅",
+    "郊外",
+    "商业",
+    "商業",
+    "商店街",
+    "车站前",
+    "車站前",
+    "駅前",
+    "Station Front",
+    "station front",
+    "Suburban",
+    "suburban",
+    "Residential",
+    "residential",
+    "Commercial",
+    "commercial",
+    "office",
+    "Office",
+    "オフィス",
+    "オフイス",
+}
+_ALLOWED_STORE_TYPE_VALUES = {
+    "0",
+    "1",
+    "2",
+    "Building",
+    "Roadside",
+    "building",
+    "roadside",
+    "ビルイン",
+    "ロードサイド",
+}
 
 
 class Characteristics(BaseModel):
@@ -95,6 +134,20 @@ class Characteristics(BaseModel):
         if not text:
             raise ValueError("字段不能为空")
         return text
+
+    @field_validator("storeLocation")
+    @classmethod
+    def _validate_store_location(cls, value: str):
+        if value not in _ALLOWED_STORE_LOCATION_VALUES:
+            raise ValueError("店舗立地取值非法")
+        return value
+
+    @field_validator("storeType")
+    @classmethod
+    def _validate_store_type(cls, value: str):
+        if value not in _ALLOWED_STORE_TYPE_VALUES:
+            raise ValueError("店舗タイプ取值非法")
+        return value
 
 
 class PoiCounts(BaseModel):
@@ -259,9 +312,9 @@ class PredictNewStoreRequest(BaseModel):
 class ErrorMetrics(BaseModel):
     """误差指标模型"""
 
-    mae: float = Field(..., description="平均绝对误差")
-    mape: float = Field(..., description="平均绝对百分比误差")
-    wmape: float = Field(..., description="加权平均绝对百分比误差")
+    mae: float = Field(0.0, description="平均绝对误差")
+    mape: float = Field(0.0, description="平均绝对百分比误差")
+    wmape: float = Field(0.0, description="加权平均绝对百分比误差")
 
 
 class MonthlyData(BaseModel):
@@ -270,7 +323,7 @@ class MonthlyData(BaseModel):
     month: str = Field(..., description="月份")
     predictionSales: float = Field(..., description="预测销量")
     actualSales: Optional[float] = Field(None, description="实际销量（新店铺为null）")
-    reasoning: List[str] = Field(..., description="推理过程")
+    reasoning: List[str] = Field(default_factory=list, description="推理过程")
 
 
 class PredictNewStoreResponse(BaseModel):
@@ -307,23 +360,67 @@ class SimilarStoreAPI(BaseModel):
 
 
 class NewStorePredictionAPIResponse(BaseModel):
-    """新店铺预测API响应 - 适配前端期望格式"""
+    """新店铺预测API响应。
 
-    similar_stores: List[SimilarStoreAPI] = Field(..., description="相似店铺列表")
-    top1_prediction: float = Field(..., description="Top1预测值")
-    top2_avg: float = Field(..., description="Top2平均值")
-    top3_avg: float = Field(..., description="Top3平均值（兼容前端报告页）")
-    top4_avg: float = Field(..., description="Top4平均值（兼容前端报告页）")
-    top5_avg: float = Field(..., description="Top5平均值（兼容前端报告页）")
+    默认提供与 Task1 一致的前端主视图字段：
+    - storeId
+    - storeName
+    - errorMetrics
+    - monthlyData
+    - generatedAt
+
+    同时保留 Task2 的完整上下文与兼容字段，避免信息丢失。
+    """
+
+    model_config = ConfigDict(extra="allow")
+
+    storeId: Optional[str] = Field(None, description="新店铺ID（Task1风格）")
+    storeName: Optional[str] = Field(None, description="新店铺名称（Task1风格）")
+    errorMetrics: ErrorMetrics = Field(default_factory=ErrorMetrics, description="误差指标")
+    monthlyData: List[MonthlyData] = Field(default_factory=list, description="前端主视图月度数据")
+    generatedAt: Optional[str] = Field(None, description="生成时间（Task1风格）")
+
+    predictionTime: Optional[str] = Field(None, description="预测时间")
+    finalPredictionSales: Optional[float] = Field(None, description="最终预测值，默认取 Top2 平均")
+    predictionSummary: Dict[str, float] = Field(
+        default_factory=dict,
+        description="Top1~Top5 聚合预测摘要（前端友好）",
+    )
+    similarStores: List[Dict[str, Any]] = Field(
+        default_factory=list,
+        description="相似店铺完整明细（前端友好）",
+    )
+    location: Dict[str, Any] = Field(default_factory=dict, description="位置数据")
+    characteristics: Dict[str, Any] = Field(default_factory=dict, description="店铺特征")
+    poiCounts: Dict[str, Any] = Field(default_factory=dict, description="POI聚合统计")
+    poiCountsDetailed: Dict[str, Any] = Field(default_factory=dict, description="POI细分类统计")
+    reasoning: str = Field(default="", description="新店铺综合分析文本")
+    reasoningLines: List[str] = Field(default_factory=list, description="按段拆分后的推理文本")
+    inputData: Dict[str, Any] = Field(default_factory=dict, description="完整输入数据（前端友好）")
+    predictionInfo: Dict[str, Any] = Field(default_factory=dict, description="预测元信息")
+    predictionResults: Dict[str, Any] = Field(default_factory=dict, description="预测结果原始结构")
+    selectionArtifacts: Dict[str, Any] = Field(default_factory=dict, description="筛店产物路径信息")
+
+    # 兼容字段：保留旧前端/旧接口使用的 snake_case 命名
+    store_id: Optional[str] = Field(None, description="新店铺ID（兼容字段）")
+    prediction_time: Optional[str] = Field(None, description="预测时间（兼容字段）")
+    similar_stores: List[SimilarStoreAPI] = Field(default_factory=list, description="相似店铺列表（兼容字段）")
+    top1_prediction: float = Field(0.0, description="Top1预测值（兼容字段）")
+    top2_avg: float = Field(0.0, description="Top2平均值（兼容字段）")
+    top3_avg: float = Field(0.0, description="Top3平均值（兼容字段）")
+    top4_avg: float = Field(0.0, description="Top4平均值（兼容字段）")
+    top5_avg: float = Field(0.0, description="Top5平均值（兼容字段）")
 
 
 class PredictionReportAPI(BaseModel):
     """预测报告API响应 - 适配前端期望格式"""
 
+    model_config = ConfigDict(extra="allow")
+
     storeId: str = Field(..., description="店铺ID")
     storeName: str = Field(..., description="店铺名称")
-    errorMetrics: Dict[str, float] = Field(..., description="误差指标")
-    monthlyData: List[Dict[str, Any]] = Field(..., description="月度数据")
+    errorMetrics: Dict[str, float] = Field(default_factory=dict, description="误差指标")
+    monthlyData: List[Dict[str, Any]] = Field(default_factory=list, description="月度数据")
     generatedAt: str = Field(..., description="生成时间")
 
 
@@ -337,17 +434,18 @@ class Task2PredictionListItemLocation(BaseModel):
 class Task2PredictionListItem(BaseModel):
     """预测列表条目"""
 
-    store_id: str = Field(..., description="新店铺ID")
-    prediction_time: str = Field(..., description="预测时间")
-    top1_prediction: float = Field(..., description="Top1预测值")
-    location: Task2PredictionListItemLocation = Field(..., description="店铺位置")
-    store_location: Optional[str] = Field(None, description="店舗立地")
+    model_config = ConfigDict(extra="allow")
 
-
-class Task2PredictionListResponse(BaseModel):
-    """预测列表接口响应"""
-
-    total: int = Field(..., ge=0, description="总数量")
-    limit: int = Field(..., ge=1, description="分页大小")
-    offset: int = Field(..., ge=0, description="分页偏移")
-    predictions: List[Task2PredictionListItem] = Field(default_factory=list, description="预测列表")
+    storeId: str = Field(..., description="新店铺ID")
+    storeName: str = Field(..., description="新店铺名称")
+    latitude: float = Field(..., description="纬度")
+    longitude: float = Field(..., description="经度")
+    address: Optional[str] = Field(None, description="地址（可能为空）")
+    prefecture: Optional[str] = Field(None, description="都道府县（可能为空）")
+    city: Optional[str] = Field(None, description="城市（可能为空）")
+    predictionTime: str = Field(..., description="预测时间")
+    generatedAt: Optional[str] = Field(None, description="生成时间（Task1风格）")
+    top1Prediction: float = Field(..., description="Top1预测值")
+    finalPredictionSales: Optional[float] = Field(None, description="最终预测值，默认取 Top2 平均")
+    storeLocation: Optional[str] = Field(None, description="店舗立地")
+    reasoning: str = Field(default="", description="新店铺综合分析文本")

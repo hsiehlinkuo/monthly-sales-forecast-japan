@@ -73,6 +73,7 @@ def run_prediction(
     train_months: list = None,
     predict_months: list = None,
     skip_train: bool = False,
+    input_code: str = None,
     use_parallel: bool = True,
     workers: int = 4,
     resume_run_id: str = None,
@@ -98,11 +99,16 @@ def run_prediction(
             train_months=train_months,
             predict_months=predict_months,
             skip_train=skip_train,
+            input_code=input_code,
             max_workers=workers,
             resume_run_id=resume_run_id,
         )
     else:
-        initial_state = create_initial_state(shop_name=shop_name, shop_id=shop_id)
+        initial_state = create_initial_state(
+            shop_name=shop_name,
+            shop_id=shop_id,
+            input_code=input_code,
+        )
         if skip_train:
             initial_state["train_months"] = []
         elif train_months:
@@ -110,6 +116,9 @@ def run_prediction(
 
         if predict_months:
             initial_state["predict_months"] = predict_months
+
+        if input_code is not None:
+            initial_state["input_code"] = input_code
 
         app = create_app()
         final_state = app.invoke(initial_state, config={"recursion_limit": 300})

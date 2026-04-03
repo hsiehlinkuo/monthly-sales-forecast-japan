@@ -61,6 +61,8 @@ def create_parser() -> argparse.ArgumentParser:
                         default=None, help="预测月份列表（默认: 202404-202502）")
     parser.add_argument("--skip-train", action="store_true",
                         help="跳过训练阶段，直接预测（使用已有反思记录）")
+    parser.add_argument("--input-code", type=str, default=None,
+                        help="前端选择的数据/Prompt组合码（11/12/22/32/42/52）")
     parser.add_argument("--sequential", action="store_true",
                         help="使用串行LangGraph流程（默认使用并行执行器）")
     parser.add_argument("--workers", type=int, default=4,
@@ -94,6 +96,7 @@ def main(argv: list[str] | None = None):
         train_months=train_months,
         predict_months=predict_months,
         skip_train=args.skip_train,
+        input_code=args.input_code,
         use_parallel=not args.sequential,
         workers=args.workers,
         resume_run_id=args.resume_run_id,

@@ -15,22 +15,35 @@ def transform_report_to_frontend_format(raw_data: dict) -> dict:
         "wmape": reflection_metrics.get("wmape", 0.0),
     }
 
+    reflection_reasoning_by_month = {}
+    for item in raw_data.get("predict_results_with_reflection", []):
+        month = item.get("next_month") or item.get("month") or ""
+        month = str(month)
+        if not month:
+            continue
+        reasoning = item.get("reasoning") or []
+        if reasoning:
+            reflection_reasoning_by_month[month] = reasoning
+
     monthly_data = []
     sales_results = raw_data.get("predict_results_with_sales", [])
     for item in sales_results:
         month = item.get("next_month") or item.get("month") or ""
+        month = str(month)
+        reasoning = reflection_reasoning_by_month.get(month) or [
+            f"Predicted level: {item.get('predicted_level', 0)}"
+        ]
         monthly_data.append(
             {
-                "month": str(month),
+                "month": month,
                 "predictionSales": item.get("predicted_sales", 0),
                 "actualSales": item.get("actual_sales"),
-                "reasoning": [f"Predicted level: {item.get('predicted_level', 0)}"],
+                "reasoning": reasoning,
             }
         )
 
     if not monthly_data:
-        reflection_results = raw_data.get("predict_results_with_reflection", [])
-        for item in reflection_results:
+        for item in raw_data.get("predict_results_with_reflection", []):
             month = item.get("next_month") or item.get("month") or ""
             monthly_data.append(
                 {

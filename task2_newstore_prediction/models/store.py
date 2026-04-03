@@ -91,6 +91,7 @@ class SimilarStore(BaseModel):
 class PredictionResult(BaseModel):
     """预测结果"""
     new_store_id: str
+    prediction_time: Optional[str] = None
     top1_prediction: float  # 基于最相似店铺的预测
     top2_avg: float  # 前2个店铺预测的平均值
     top3_avg: float  # 前3个店铺预测的平均值

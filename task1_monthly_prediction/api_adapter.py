@@ -37,6 +37,7 @@ def run_prediction_sync(
     train_months: list = None,
     predict_months: list = None,
     skip_train: bool = False,
+    input_code: str = None,
     use_parallel: bool = True,
     workers: int = 4,
     resume_run_id: str = None,
@@ -65,12 +66,17 @@ def run_prediction_sync(
                 train_months=train_months,
                 predict_months=predict_months,
                 skip_train=skip_train,
+                input_code=input_code,
                 max_workers=workers,
                 resume_run_id=resume_run_id,
             )
         else:
             # 创建初始状态
-            initial_state = create_initial_state(shop_name=shop_name, shop_id=shop_id)
+            initial_state = create_initial_state(
+                shop_name=shop_name,
+                shop_id=shop_id,
+                input_code=input_code,
+            )
 
             # 更新月份配置
             if skip_train:
@@ -80,6 +86,9 @@ def run_prediction_sync(
 
             if predict_months:
                 initial_state["predict_months"] = predict_months
+
+            if input_code is not None:
+                initial_state["input_code"] = input_code
 
             # 创建并运行工作流
             app = create_app()
@@ -116,6 +125,7 @@ async def run_prediction_async(
     train_months: list = None,
     predict_months: list = None,
     skip_train: bool = False,
+    input_code: str = None,
     use_parallel: bool = True,
     workers: int = 4,
     resume_run_id: str = None,
@@ -147,6 +157,7 @@ async def run_prediction_async(
         train_months,
         predict_months,
         skip_train,
+        input_code,
         use_parallel,
         workers,
         resume_run_id,
@@ -156,6 +167,7 @@ async def run_prediction_async(
 def quick_predict(
     shop_id: str,
     skip_train: bool = True,
+    input_code: str = None,
     use_parallel: bool = True,
     workers: int = 4,
 ) -> Optional[Dict]:
@@ -174,6 +186,7 @@ def quick_predict(
     return run_prediction_sync(
         shop_id=shop_id,
         skip_train=skip_train,
+        input_code=input_code,
         use_parallel=use_parallel,
         workers=workers,
     )
@@ -182,6 +195,7 @@ def quick_predict(
 async def quick_predict_async(
     shop_id: str,
     skip_train: bool = True,
+    input_code: str = None,
     use_parallel: bool = True,
     workers: int = 4,
 ) -> Optional[Dict]:
@@ -200,6 +214,7 @@ async def quick_predict_async(
     return await run_prediction_async(
         shop_id=shop_id,
         skip_train=skip_train,
+        input_code=input_code,
         use_parallel=use_parallel,
         workers=workers,
     )

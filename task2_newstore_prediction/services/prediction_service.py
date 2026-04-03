@@ -267,6 +267,7 @@ class NewStorePredictionService:
         log_info("=" * 70)
         return PredictionResult(
             new_store_id=store_id,
+            prediction_time=datetime.now().isoformat(),
             top1_prediction=summary.top1_prediction,
             top2_avg=summary.top2_avg,
             top3_avg=summary.top3_avg,

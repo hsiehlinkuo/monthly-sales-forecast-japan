@@ -16,6 +16,7 @@ from .task1_service import (
     get_batch_predictions,
     get_prediction_report,
 )
+from task1_monthly_prediction.utils.input_selection import normalize_input_code, selection_cache_key
 
 TASK1_RUNS_ROOT = RESULTS_ROOT / "runs"
 STALE_RUN_TIMEOUT = timedelta(minutes=30)
@@ -67,10 +68,25 @@ def get_store_payload(store_id: str):
     return store
 
 
-def _report_exists(store_id: str) -> bool:
-    evaluation_path = PREDICTIONS_ROOT / f"{store_id}_evaluation.json"
-    annual_report_path = PREDICTIONS_ROOT / f"{store_id}_annual_report.json"
-    return evaluation_path.exists() or annual_report_path.exists()
+def _resolve_cache_key(store_id: str, input_code: str | None) -> str:
+    return selection_cache_key(store_id, input_code)
+
+
+def _normalize_input_code_or_400(input_code: str | None) -> str | None:
+    try:
+        return normalize_input_code(input_code)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+def _report_exists(store_id: str, input_code: str | None = None) -> bool:
+    cache_key = _resolve_cache_key(store_id, input_code)
+    for key in (cache_key, store_id):
+        evaluation_path = PREDICTIONS_ROOT / f"{key}_evaluation.json"
+        annual_report_path = PREDICTIONS_ROOT / f"{key}_annual_report.json"
+        if evaluation_path.exists() or annual_report_path.exists():
+            return True
+    return False
 
 
 def _require_run_dir(run_id: str) -> Path:
@@ -249,26 +265,40 @@ def _start_background_generation(
     store_id: str,
     background_tasks: BackgroundTasks,
     *,
+    input_code: str | None = None,
     skip_train: Optional[bool] = None,
 ):
+    cache_key = _resolve_cache_key(store_id, input_code)
+
     async def generate_task():
         try:
-            await generate_prediction_report_async(store_id, skip_train=skip_train)
+            await generate_prediction_report_async(
+                store_id,
+                skip_train=skip_train,
+                cache_key=cache_key,
+                input_code=input_code,
+            )
         finally:
             with generating_lock:
-                generating_reports.pop(store_id, None)
+                generating_reports.pop(cache_key, None)
 
     background_tasks.add_task(generate_task)
 
 
-def get_prediction_or_start_payload(store_id: str, background_tasks: BackgroundTasks):
-    report = get_prediction_report(store_id)
+def get_prediction_or_start_payload(
+    store_id: str,
+    background_tasks: BackgroundTasks,
+    input_code: str | None = None,
+):
+    input_code = _normalize_input_code_or_400(input_code)
+    cache_key = _resolve_cache_key(store_id, input_code)
+    report = get_prediction_report(store_id, cache_key=cache_key)
     if report:
         return report
 
     with generating_lock:
-        if store_id in generating_reports:
-            start_time = generating_reports[store_id]
+        if cache_key in generating_reports:
+            start_time = generating_reports[cache_key]
             elapsed = (datetime.now() - start_time).total_seconds()
             has_reflections = check_has_reflections(store_id)
             message = f"预测报告正在生成中（已耗时 {int(elapsed)} 秒）"
@@ -278,14 +308,22 @@ def get_prediction_or_start_payload(store_id: str, background_tasks: BackgroundT
                 has_reflections=has_reflections,
                 estimated_time=_estimate_generation_time(has_reflections),
             )
-        generating_reports[store_id] = datetime.now()
+        generating_reports[cache_key] = datetime.now()
 
     has_reflections = check_has_reflections(store_id)
-    _start_background_generation(
-        store_id,
-        background_tasks,
-        skip_train=has_reflections,
-    )
+    if input_code is None:
+        _start_background_generation(
+            store_id,
+            background_tasks,
+            skip_train=has_reflections,
+        )
+    else:
+        _start_background_generation(
+            store_id,
+            background_tasks,
+            input_code=input_code,
+            skip_train=has_reflections,
+        )
     return _build_generating_placeholder_report(
         store_id,
         "预测报告不存在，已启动后台生成",
@@ -310,8 +348,14 @@ def batch_prediction_payload(store_ids: List[str], background_tasks: BackgroundT
     return reports
 
 
-def schedule_prediction_generation(store_id: str, background_tasks: BackgroundTasks):
-    if _report_exists(store_id):
+def schedule_prediction_generation(
+    store_id: str,
+    background_tasks: BackgroundTasks,
+    input_code: str | None = None,
+):
+    input_code = _normalize_input_code_or_400(input_code)
+    cache_key = _resolve_cache_key(store_id, input_code)
+    if _report_exists(store_id, input_code):
         return {
             "message": "预测报告已存在",
             "store_id": store_id,
@@ -319,8 +363,8 @@ def schedule_prediction_generation(store_id: str, background_tasks: BackgroundTa
         }
 
     with generating_lock:
-        if store_id in generating_reports:
-            start_time = generating_reports[store_id]
+        if cache_key in generating_reports:
+            start_time = generating_reports[cache_key]
             elapsed = (datetime.now() - start_time).total_seconds()
             has_reflections = check_has_reflections(store_id)
             return {
@@ -331,14 +375,22 @@ def schedule_prediction_generation(store_id: str, background_tasks: BackgroundTa
                 "has_reflections": has_reflections,
                 "estimated_time": _estimate_generation_time(has_reflections),
             }
-        generating_reports[store_id] = datetime.now()
+        generating_reports[cache_key] = datetime.now()
 
     has_reflections = check_has_reflections(store_id)
-    _start_background_generation(
-        store_id,
-        background_tasks,
-        skip_train=has_reflections,
-    )
+    if input_code is None:
+        _start_background_generation(
+            store_id,
+            background_tasks,
+            skip_train=has_reflections,
+        )
+    else:
+        _start_background_generation(
+            store_id,
+            background_tasks,
+            input_code=input_code,
+            skip_train=has_reflections,
+        )
     return {
         "message": "预测报告生成任务已启动，请稍后查询结果",
         "store_id": store_id,
@@ -348,8 +400,10 @@ def schedule_prediction_generation(store_id: str, background_tasks: BackgroundTa
     }
 
 
-def get_prediction_status_payload(store_id: str):
-    if _report_exists(store_id):
+def get_prediction_status_payload(store_id: str, input_code: str | None = None):
+    input_code = _normalize_input_code_or_400(input_code)
+    cache_key = _resolve_cache_key(store_id, input_code)
+    if _report_exists(store_id, input_code):
         return {
             "store_id": store_id,
             "status": "exists",
@@ -357,8 +411,8 @@ def get_prediction_status_payload(store_id: str):
         }
 
     with generating_lock:
-        if store_id in generating_reports:
-            start_time = generating_reports[store_id]
+        if cache_key in generating_reports:
+            start_time = generating_reports[cache_key]
             elapsed = (datetime.now() - start_time).total_seconds()
             has_reflections = check_has_reflections(store_id)
             return {
@@ -381,10 +435,12 @@ def get_prediction_process_payload(
     store_id: str,
     background_tasks: BackgroundTasks,
     *,
+    input_code: str | None = None,
     auto_start: bool = True,
     events_limit: int = 200,
     events_offset: int = 0,
 ):
+    input_code = _normalize_input_code_or_400(input_code)
     if events_limit < 1:
         raise HTTPException(status_code=400, detail="events_limit 必须 >= 1")
     if events_offset < 0:
@@ -392,13 +448,13 @@ def get_prediction_process_payload(
 
     report = None
     if auto_start:
-        report = get_prediction_or_start_payload(store_id, background_tasks)
+        report = get_prediction_or_start_payload(store_id, background_tasks, input_code=input_code)
     else:
-        report = get_prediction_report(store_id)
+        report = get_prediction_report(store_id, cache_key=_resolve_cache_key(store_id, input_code))
 
-    lifecycle = get_prediction_status_payload(store_id)
+    lifecycle = get_prediction_status_payload(store_id, input_code=input_code)
     if report is None and lifecycle.get("status") == "exists":
-        report = get_prediction_report(store_id)
+        report = get_prediction_report(store_id, cache_key=_resolve_cache_key(store_id, input_code))
 
     latest_run = None
     progress = None
@@ -735,27 +791,35 @@ def get_task1_run_checkpoint_payload(run_id: str, stage: str):
     return _sanitize_payload_paths(_read_json_file(ckpt_path))
 
 
-def _load_existing_prediction_artifact(store_id: str) -> Optional[Dict[str, Any]]:
-    evaluation_path = PREDICTIONS_ROOT / f"{store_id}_evaluation.json"
-    annual_report_path = PREDICTIONS_ROOT / f"{store_id}_annual_report.json"
-    for path in (evaluation_path, annual_report_path):
-        if path.exists():
-            return _sanitize_payload_paths(_read_json_file(path))
+def _load_existing_prediction_artifact(
+    store_id: str,
+    input_code: str | None = None,
+) -> Optional[Dict[str, Any]]:
+    cache_key = _resolve_cache_key(store_id, input_code)
+    for key in (cache_key, store_id):
+        evaluation_path = PREDICTIONS_ROOT / f"{key}_evaluation.json"
+        annual_report_path = PREDICTIONS_ROOT / f"{key}_annual_report.json"
+        for path in (evaluation_path, annual_report_path):
+            if path.exists():
+                return _sanitize_payload_paths(_read_json_file(path))
     return None
 
 
 async def predict_now_payload(
     store_id: str,
     skip_train: bool = True,
+    input_code: str | None = None,
     background_tasks: BackgroundTasks | None = None,
 ):
+    input_code = _normalize_input_code_or_400(input_code)
+    cache_key = _resolve_cache_key(store_id, input_code)
     if not TASK1_AVAILABLE:
         raise HTTPException(
             status_code=503,
             detail="任务1模块不可用，请使用 /prediction/{store_id}/generate 接口",
         )
 
-    evaluation = _load_existing_prediction_artifact(store_id)
+    evaluation = _load_existing_prediction_artifact(store_id, input_code=input_code)
     if evaluation:
         return {
             "store_id": store_id,
@@ -765,22 +829,34 @@ async def predict_now_payload(
         }
 
     with generating_lock:
-        if store_id in generating_reports:
-            elapsed = int((datetime.now() - generating_reports[store_id]).total_seconds())
+        if cache_key in generating_reports:
+            elapsed = int((datetime.now() - generating_reports[cache_key]).total_seconds())
             return {
                 "store_id": store_id,
                 "status": "generating",
                 "message": f"预测任务正在后台执行中（已耗时 {elapsed} 秒），请改用 /prediction/{{store_id}}/status 或 /process 查询",
                 "evaluation": None,
             }
-        generating_reports[store_id] = datetime.now()
+        generating_reports[cache_key] = datetime.now()
 
     if background_tasks is None:
         with generating_lock:
-            generating_reports.pop(store_id, None)
+            generating_reports.pop(cache_key, None)
         raise HTTPException(status_code=500, detail="predict-now 缺少后台任务上下文")
 
-    _start_background_generation(store_id, background_tasks, skip_train=skip_train)
+    if input_code is None:
+        _start_background_generation(
+            store_id,
+            background_tasks,
+            skip_train=skip_train,
+        )
+    else:
+        _start_background_generation(
+            store_id,
+            background_tasks,
+            input_code=input_code,
+            skip_train=skip_train,
+        )
     return {
         "store_id": store_id,
         "status": "generating",
