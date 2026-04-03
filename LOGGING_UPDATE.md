@@ -1,183 +1,192 @@
-# 日志系统更新说明
+# Logging System Update Notes
 
-## 更新时间
+## Updated On
+
 2026-03-14
 
-## 更新内容
+## What Changed
 
-### 1. 创建统一日志工具
+### 1. Added a unified logging utility
 
-创建了 `api/logger.py`，提供统一的日志函数：
+`api/logger.py` now provides a shared set of logging helpers:
 
 ```python
 from api.logger import log_info, log_warning, log_error, log_success, log_debug
 
-log_info("这是一条信息日志")
-log_success("✓ 操作成功")
-log_warning("⚠ 警告信息")
-log_error("✗ 错误信息")
-log_debug("调试信息")
+log_info("This is an info log")
+log_success("Operation completed successfully")
+log_warning("Warning message")
+log_error("Operation failed")
+log_debug("Debug message")
 ```
 
-### 2. 日志格式
+### 2. Log format
 
-所有日志现在都包含时间戳：
+All logs now include timestamps:
 
+```text
+[2026-03-14 12:53:21] [INFO] This is an INFO log
+[2026-03-14 12:53:21] [SUCCESS] Operation completed successfully
+[2026-03-14 12:53:21] [WARNING] Warning message
+[2026-03-14 12:53:21] [ERROR] Operation failed
 ```
-[2026-03-14 12:53:21] [INFO] 这是一条INFO日志
-[2026-03-14 12:53:21] [SUCCESS] ✓ 操作成功
-[2026-03-14 12:53:21] [WARNING] ⚠ 警告信息
-[2026-03-14 12:53:21] [ERROR] ✗ 错误信息
-```
 
-### 3. 已更新的文件
+### 3. Updated files
 
-#### API层
-- ✓ `api/services.py` - 业务逻辑服务
-- ✓ `api/routers/task1_monthly.py` - 任务1路由
-- ✓ `api/routers/task2_newstore.py` - 任务2路由
+#### API layer
+- `api/services.py` - business service logic
+- `api/routers/task1_monthly.py` - Task 1 router
+- `api/routers/task2_newstore.py` - Task 2 router
 
-#### 任务1 - 月度销量预测
-- ✓ `task1_monthly_prediction/nodes/predict.py` - 预测节点
-- ✓ `task1_monthly_prediction/run.py` - 主运行脚本
-- ✓ `task1_monthly_prediction/nodes/data_check.py` - 数据检查
-- ✓ `task1_monthly_prediction/nodes/load_month.py` - 月度数据加载
-- ✓ `task1_monthly_prediction/nodes/evaluate.py` - 评估节点
-- ✓ `task1_monthly_prediction/nodes/data_prepare.py` - 数据准备
-- ✓ `task1_monthly_prediction/nodes/reflect.py` - 反思节点
-- ✓ `task1_monthly_prediction/api_adapter.py` - API适配器
-- ✓ `task1_monthly_prediction/graph.py` - 工作流图
-- ✓ `task1_monthly_prediction/utils/data_loader.py` - 数据加载器
-- ✓ `task1_monthly_prediction/utils/llm_client.py` - LLM客户端
-- ✓ `task1_monthly_prediction/utils/data_checker.py` - 数据检查器
+#### Task 1: monthly sales forecasting
+- `task1_monthly_prediction/nodes/predict.py` - prediction node
+- `task1_monthly_prediction/run.py` - main runtime entry
+- `task1_monthly_prediction/nodes/data_check.py` - data validation
+- `task1_monthly_prediction/nodes/load_month.py` - monthly data loader
+- `task1_monthly_prediction/nodes/evaluate.py` - evaluation node
+- `task1_monthly_prediction/nodes/data_prepare.py` - data preparation
+- `task1_monthly_prediction/nodes/reflect.py` - reflection node
+- `task1_monthly_prediction/api_adapter.py` - API adapter
+- `task1_monthly_prediction/graph.py` - workflow graph
+- `task1_monthly_prediction/utils/data_loader.py` - data loader
+- `task1_monthly_prediction/utils/llm_client.py` - LLM client
+- `task1_monthly_prediction/utils/data_checker.py` - data checker
 
-#### 任务2 - 新店铺预测
-- ✓ `task2_newstore_prediction/services/prediction_service.py` - 预测服务
-- ✓ `task2_newstore_prediction/services/llm_service.py` - LLM服务
-- ✓ `task2_newstore_prediction/services/clip_service.py` - CLIP服务
-- ✓ `task2_newstore_prediction/services/faiss_service.py` - FAISS服务
-- ✓ `task2_newstore_prediction/services/satellite_service.py` - 卫星图服务
+#### Task 2: new store forecasting
+- `task2_newstore_prediction/services/prediction_service.py` - prediction service
+- `task2_newstore_prediction/services/llm_service.py` - LLM service
+- `task2_newstore_prediction/services/clip_service.py` - CLIP service
+- `task2_newstore_prediction/services/faiss_service.py` - FAISS service
+- `task2_newstore_prediction/services/satellite_service.py` - satellite image service
 
-### 4. 替换规则
+### 4. Replacement rules
 
-| 原始代码 | 替换为 |
-|---------|--------|
+| Original code | Replace with |
+|---|---|
 | `print(f"✓ {msg}")` | `log_success(f"✓ {msg}")` |
 | `print(f"⚠ {msg}")` | `log_warning(f"⚠ {msg}")` |
 | `print(f"✗ {msg}")` | `log_error(f"✗ {msg}")` |
-| `print(f"错误: {msg}")` | `log_error(f"错误: {msg}")` |
-| `print(f"警告: {msg}")` | `log_warning(f"警告: {msg}")` |
+| `print(f"Error: {msg}")` | `log_error(f"Error: {msg}")` |
+| `print(f"Warning: {msg}")` | `log_warning(f"Warning: {msg}")` |
 | `print(f"{msg}")` | `log_info(f"{msg}")` |
 
-### 5. 使用示例
+### 5. Usage examples
 
-#### 基本用法
+#### Basic usage
+
 ```python
 from api.logger import log_info, log_success, log_error
 
-# 信息日志
-log_info("开始处理店铺数据...")
+# Info log
+log_info("Start processing store data...")
 
-# 成功日志
-log_success(f"✓ 店铺 {store_id} 处理完成")
+# Success log
+log_success(f"Store {store_id} finished successfully")
 
-# 错误日志
-log_error(f"✗ 店铺 {store_id} 处理失败: {error}")
+# Error log
+log_error(f"Store {store_id} failed: {error}")
 ```
 
-#### 在预测流程中
+#### In a prediction workflow
+
 ```python
 log_info("=" * 70)
-log_info("开始新店铺预测流程")
+log_info("Starting new-store prediction workflow")
 log_info("=" * 70)
 
-log_info("[1/7] 生成新店铺ID...")
+log_info("[1/7] Generating store ID...")
 store_id = generate_store_id()
-log_success(f"  ✓ 店铺ID: {store_id}")
+log_success(f"Generated store ID: {store_id}")
 
-log_info("[2/7] 下载卫星图像...")
-log_info(f"  位置: ({lat:.4f}, {lon:.4f})")
-# ... 处理 ...
-log_success(f"  ✓ 卫星图已保存: {path}")
+log_info("[2/7] Downloading satellite image...")
+log_info(f"Location: ({lat:.4f}, {lon:.4f})")
+# ... processing ...
+log_success(f"Satellite image saved to: {path}")
 ```
 
-### 6. 测试
+### 6. Testing
 
-运行测试脚本验证日志功能：
+Run the test script to validate logging behavior:
 
 ```bash
 python3 test_logger.py
 ```
 
-预期输出：
+Expected output:
+
+```text
+[2026-03-14 12:53:21] [INFO] This is an INFO log
+[2026-03-14 12:53:21] [SUCCESS] This is a SUCCESS log
+[2026-03-14 12:53:21] [WARNING] This is a WARNING log
+[2026-03-14 12:53:21] [ERROR] This is an ERROR log
 ```
-[2026-03-14 12:53:21] [INFO] 这是一条INFO日志
-[2026-03-14 12:53:21] [SUCCESS] 这是一条SUCCESS日志
-[2026-03-14 12:53:21] [WARNING] 这是一条WARNING日志
-[2026-03-14 12:53:21] [ERROR] 这是一条ERROR日志
+
+### 7. Benefits
+
+1. **Consistent formatting**: every log line includes a timestamp.
+2. **Clear severity levels**: easier to triage issues quickly.
+3. **Better debugging**: timestamps help pinpoint slow stages and failures.
+4. **Production-ready output**: easier to ship logs into collection and analysis tools.
+
+### 8. Suggested future improvements
+
+1. **Write logs to files**
+
+```python
+import logging
+logging.basicConfig(
+    filename="api.log",
+    level=logging.INFO,
+    format="[%(asctime)s] [%(levelname)s] %(message)s"
+)
 ```
 
-### 7. 优势
+2. **Add log rotation**
 
-1. **统一格式**：所有日志都有时间戳，便于追踪问题
-2. **级别区分**：通过不同的日志级别快速识别问题
-3. **易于调试**：时间戳帮助定位性能瓶颈
-4. **生产就绪**：便于日志收集和分析
+```python
+from logging.handlers import RotatingFileHandler
+handler = RotatingFileHandler("api.log", maxBytes=10 * 1024 * 1024, backupCount=5)
+```
 
-### 8. 后续改进建议
+3. **Use structured logs**
 
-1. **日志文件输出**：将日志同时输出到文件
-   ```python
-   import logging
-   logging.basicConfig(
-       filename='api.log',
-       level=logging.INFO,
-       format='[%(asctime)s] [%(levelname)s] %(message)s'
-   )
-   ```
+```python
+import json
+log_data = {
+    "timestamp": datetime.now().isoformat(),
+    "level": "INFO",
+    "message": "Operation completed",
+    "store_id": store_id,
+}
+print(json.dumps(log_data))
+```
 
-2. **日志轮转**：使用 `RotatingFileHandler` 避免日志文件过大
-   ```python
-   from logging.handlers import RotatingFileHandler
-   handler = RotatingFileHandler('api.log', maxBytes=10*1024*1024, backupCount=5)
-   ```
+4. **Integrate a log platform**
 
-3. **结构化日志**：使用JSON格式便于日志分析
-   ```python
-   import json
-   log_data = {
-       "timestamp": datetime.now().isoformat(),
-       "level": "INFO",
-       "message": "操作完成",
-       "store_id": store_id
-   }
-   print(json.dumps(log_data))
-   ```
+Connect the project to tools such as ELK or Splunk.
 
-4. **集成日志服务**：接入ELK、Splunk等日志分析平台
+### 9. Notes
 
-### 9. 注意事项
+1. New code should use `log_*` helpers instead of `print`.
+2. Keep log messages concise and easy to scan.
+3. Do not write sensitive data such as API keys into logs.
+4. Adjust log levels in production to reduce noise if needed.
 
-1. 所有新代码应使用 `log_*` 函数而不是 `print`
-2. 保持日志消息简洁明了
-3. 敏感信息（如API密钥）不要记录到日志
-4. 生产环境可以调整日志级别减少输出
+### 10. Rollback plan
 
-### 10. 回滚方案
-
-如果需要回滚到原来的print方式：
+If you need to revert to plain `print` temporarily:
 
 ```bash
-# 备份当前版本
+# Back up current changes
 git stash
 
-# 恢复到之前的提交
+# Restore an earlier commit
 git checkout <commit-hash>
 ```
 
-或者简单地将 `log_*` 函数改回 `print`：
+Or swap the logger implementation back to `print`:
+
 ```python
-# 临时禁用时间戳
 def log_info(msg):
     print(msg)
 ```

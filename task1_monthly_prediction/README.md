@@ -1,384 +1,224 @@
-# HokkaHokkaTei 销售预测系统
+# HokkaHokkaTei Sales Forecasting System
 
-基于 LangGraph 的便当店月度销售等级预测工作流，使用 LLM 进行多维度分析和反思学习。
+This module implements a LangGraph-based monthly sales-level forecasting workflow for HokkaHokkaTei stores. It uses LLM reasoning, historical data, and reflection records to improve future predictions.
 
-## 快速开始
+## Quick Start
 
-### 1. 克隆仓库
+### 1. Clone the repository
 
-**重要：本项目使用 Git LFS 管理大文件（卫星图片和Excel文件）**
+This project uses Git LFS for large files such as satellite imagery and Excel workbooks.
 
 ```bash
-# 首先安装 Git LFS
-# macOS
+# Install Git LFS first
 brew install git-lfs
-
-# Windows: 从 https://git-lfs.github.com/ 下载安装
-# Linux
-sudo apt-get install git-lfs
-
-# 初始化 Git LFS
 git lfs install
 
-# 克隆仓库
 git clone https://github.com/hsiehlinkuo/MonthlySalesForecastMaterialsforJapan-PkuScl-.git
 cd MonthlySalesForecastMaterialsforJapan-PkuScl-
 ```
 
-### 2. 配置API密钥
+### 2. Configure API keys
 
 ```bash
-# 复制环境变量模板
 cp sales_prediction/.env.example sales_prediction/.env
-
-# 编辑 .env 文件，填入你的 DeepSeek API 密钥
-# LLM_API_KEY=your_api_key_here
-# LLM_BASE_URL=https://api.deepseek.com
-# LLM_MODEL=deepseek-chat
 ```
 
-### 3. 安装依赖
+Then edit `.env` with your LLM credentials.
+
+### 3. Install dependencies
 
 ```bash
 cd sales_prediction
 pip install -r requirements.txt
 ```
 
-### 4. 运行预测
+### 4. Run a forecast
 
 ```bash
-# 预测指定店铺
 python run.py --shop-id 330155
 ```
 
----
+## What This Module Does
 
-## 目录
+This system forecasts monthly sales levels for HokkaHokkaTei stores in Japan.
 
-- [项目概述](#项目概述)
-- [系统架构](#系统架构)
-- [安装配置](#安装配置)
-- [使用方法](#使用方法)
-- [工作流程详解](#工作流程详解)
-- [数据结构](#数据结构)
-- [Prompt类型选择](#prompt类型选择)
-- [反思学习机制](#反思学习机制)
-- [评估指标](#评估指标)
-- [文件说明](#文件说明)
+Core characteristics:
+- LangGraph orchestrates a multi-stage forecasting workflow
+- supports multiple data sources such as sales, traffic, satellite imagery, and promotions
+- dynamically selects prompt templates based on actual monthly data availability
+- learns from historical forecast mistakes through reflection records
+- supports a full train -> predict -> evaluate cycle
 
----
+Prediction goal:
+- input: current-month sales data, historical trend, and optional map / traffic / promotion data
+- output: next-month sales level on a 1-20 scale
 
-## 项目概述
+## Architecture
 
-本系统为日本 HokkaHokkaTei（ほっかほっか亭）便当连锁店提供月度销售等级预测。
-
-**核心特点：**
-- 使用 LangGraph 编排复杂的预测工作流
-- 支持多种数据源（销量、人流、卫星图像、促销）
-- 动态选择 Prompt 类型（按月份实际数据可用性）
-- 反思学习机制：从历史预测错误中学习
-- 完整的训练-预测-评估流程
-
-**预测目标：**
-- 输入：当月销售数据 + 历史趋势 + 可选数据（卫星图/人流/促销）
-- 输出：下月销售等级（1-20级）
-
----
-
-## 系统架构
-
-```
+```text
 sales_prediction/
-├── config.py              # 配置文件（API、路径、参数）
-├── state.py               # LangGraph 状态定义
-├── graph.py               # 工作流图定义与编排
-├── run.py                 # 命令行入口
-├── .env                   # 环境变量（API Key）
-├── requirements.txt       # Python 依赖
-│
-├── nodes/                 # 工作流节点
-│   ├── __init__.py
-│   ├── data_check.py      # 数据检查与自动生成节点
-│   ├── data_prepare.py    # 数据准备节点
-│   ├── load_month.py      # 月份数据加载节点
-│   ├── predict.py         # 预测节点（初始/反思后）
-│   ├── reflect.py         # 反思节点
-│   └── evaluate.py        # 评估节点
-│
-└── utils/                 # 工具模块
-    ├── __init__.py
-    ├── data_loader.py     # 数据加载器
-    ├── prompt_builder.py  # Prompt 构建器
-    └── llm_client.py      # LLM API 客户端
+├── config.py              # API, path, and experiment configuration
+├── state.py               # LangGraph state definitions
+├── graph.py               # Workflow graph and routing
+├── run.py                 # CLI entrypoint
+├── .env                   # Environment variables
+├── requirements.txt       # Python dependencies
+├── nodes/
+│   ├── data_check.py      # Data validation and auto-generation
+│   ├── data_prepare.py    # Store-level initialization
+│   ├── load_month.py      # Monthly data loading
+│   ├── predict.py         # Initial and reflection-aware prediction
+│   ├── reflect.py         # Reflection generation
+│   └── evaluate.py        # Metric calculation
+└── utils/
+    ├── data_loader.py     # Data loading and prompt-type selection
+    ├── prompt_builder.py  # Prompt assembly
+    └── llm_client.py      # LLM API client and retry logic
 ```
 
----
+## Installation and Configuration
 
-## 安装配置
-
-### 1. 安装依赖
+### Dependencies
 
 ```bash
 cd sales_prediction
 pip install -r requirements.txt
 ```
 
-依赖列表：
-- `langgraph` - 工作流编排
-- `langchain-core` - LangGraph 基础
-- `openai` - LLM API 客户端
-- `pandas` - 数据处理
-- `numpy` - 数值计算
-- `openpyxl` - Excel 读取
-- `python-dotenv` - 环境变量
+Key packages:
+- `langgraph`
+- `langchain-core`
+- `openai`
+- `pandas`
+- `numpy`
+- `openpyxl`
+- `python-dotenv`
 
-### 2. 配置 API Key
+### API configuration
 
-在 `sales_prediction/.env` 文件中配置：
+Example `.env`:
 
 ```env
-LLM_API_KEY=sk-44130d732fa3478d8803469ee7d93056
+LLM_API_KEY=your_api_key_here
 LLM_BASE_URL=https://api.deepseek.com
 LLM_MODEL=deepseek-chat
 
-# 深度思考配置（可选）
-LLM_ENABLE_THINKING=true      # 启用深度思考模式
-LLM_THINKING_BUDGET=4096      # 思考token预算
+LLM_ENABLE_THINKING=true
+LLM_THINKING_BUDGET=4096
 ```
 
-**支持的 API：**
-- DeepSeek API（默认）
-- 小米 MiMo API
-- 任何兼容 OpenAI 接口的 API
+Supported providers:
+- DeepSeek API
+- MiMo-compatible API endpoints
+- any OpenAI-compatible API
 
-**深度思考模式说明：**
-- `LLM_ENABLE_THINKING=true`: 启用深度思考，LLM会在回答前进行更深入的推理
-- `LLM_ENABLE_THINKING=false`: 禁用深度思考，直接生成回答（更快但可能不够深入）
-- `LLM_THINKING_BUDGET`: 思考阶段的token预算，默认4096（越大思考越深入，但成本越高）
+Thinking mode:
+- `LLM_ENABLE_THINKING=true` enables deeper reasoning before answering
+- `LLM_ENABLE_THINKING=false` disables the thinking path for faster responses
+- `LLM_THINKING_BUDGET` controls the token budget for the thinking phase
 
-### 3. 准备数据
+### Data prerequisites
 
-确保以下数据目录结构存在：
+Expected structure:
 
-```
+```text
 data/
 ├── raw/
-│   ├── sales/              # 销量 Excel 文件
-│   ├── traffic/            # 人流 CSV
+│   ├── sales/
+│   ├── traffic/
 │   │   └── matched_with_meshdata_results.csv
-│   ├── promotion/          # 促销 CSV
+│   ├── promotion/
 │   │   └── HokaTwitter_filtered_marked_with_shop.csv
-│   ├── satellite/          # 卫星图像 PNG
+│   ├── satellite/
 │   │   └── {shop_id}.png
-│   └── shop_sales_stats.xlsx  # 店铺销量统计
-│
+│   └── shop_sales_stats.xlsx
 ├── processed/
-│   └── task1_monthly_features.parquet   # 任务1标准化月度总表（store x month）
-│
+│   └── task1_monthly_features.parquet
 └── scripts/
     └── build_task1_monthly_feature_table.py
 ```
 
----
+## Usage
 
-## 使用方法
-
-### 基本用法
+### Basic usage
 
 ```bash
-# 完整流程：24个月训练 + 11个月预测
+# Full flow: 24 months of training + 11 months of prediction
 python run.py --shop "山陽下市店"
 
-# 使用店铺ID
+# By store ID
 python run.py --shop-id 330155
 ```
 
-### 自定义月份范围
+### Custom month ranges
 
 ```bash
-# 指定训练和预测月份
 python run.py --shop "山陽下市店" \
+  --train-months 202204 202205 202206 202207 202208 \
+  --predict-months 202404 202405 202406
 
-    --train-months 202204 202205 202206 202207 202208 \
-    --predict-months 202404 202405 202406
-
-# 跳过训练（使用已有反思记录）
 python run.py --shop "山陽下市店" --skip-train
 ```
 
-### 输出结果
+### Output files
 
-结果保存在 `results/` 目录：
+Results are written under `results/`:
 
-```
+```text
 results/
 ├── predictions/
-│   ├── {shop_id}_evaluation.json    # 评估报告
-│   └── {shop_id}_annual_report.json # 全年报告
-│
+│   ├── {shop_id}_evaluation.json
+│   └── {shop_id}_annual_report.json
 └── reflections/
-    ├── {shop_id}_{month}_reflection.json  # 错误反思记录
-    └── {shop_id}_{month}_true.json        # 正确预测记录
+    ├── {shop_id}_{month}_reflection.json
+    └── {shop_id}_{month}_true.json
 ```
 
-#### 终端报告格式
-- **预测月份**: 显示预测目标月份（next_month），而非数据来源月份
-- **真实销售额**: 从 `shop_sales_stats.xlsx` 读取的实际销售额，而非等级转换的平均值
-- **评估指标**: MAE/MAPE/wMAPE 基于销售等级差异计算，而非销售额差异
+Notes:
+- terminal reports display the target forecast month (`next_month`), not the source month
+- actual sales values come from `shop_sales_stats.xlsx`
+- evaluation JSON includes both initial predictions and reflection-adjusted predictions
 
-#### 评估文件结构 (`{shop_id}_evaluation.json`)
-- `predict_results_initial`: 初始预测结果（包含 next_month 字段）
-- `predict_results_with_reflection`: 反思后预测结果（包含 next_month 字段）
-- `predict_results_with_sales`: 包含真实销售额的详细结果
-  - `actual_sales`: 从Excel文件读取的真实销售额
-  - `actual_sales_from_level`: 等级转换的销售额（用于对比）
+## Workflow Summary
 
----
+High-level flow:
 
-## 工作流程详解
+1. `check_data`
+   - validates raw inputs such as sales, traffic, promotion, and satellite imagery
+   - checks existing generated JSON files
+   - auto-generates missing JSON payloads when needed
+2. `prepare_data`
+   - resolves store ID
+   - determines which data sources are available
+   - loads satellite imagery and actual sales labels
+3. training loop
+   - `load_month`
+   - `predict_initial`
+   - `reflect`
+   - move to the next training month
+4. prediction loop
+   - `load_month`
+   - `predict_initial`
+   - `predict_with_reflection`
+   - move to the next prediction month
+5. `evaluate`
+   - calculates QWK and business metrics
+   - emits the evaluation report
 
-### 整体流程图
+## Data Validation and Auto-generation
 
-```
-┌─────────────────────────────────────────────────────────────────┐
-│                           START                                 │
-└─────────────────────────────────────────────────────────────────┘
-                                │
-                                ▼
-┌─────────────────────────────────────────────────────────────────┐
-│  check_data                                                     │
-│  ├─ 检查原始数据可用性（销量/人流/促销/卫星图）                     │
-│  ├─ 对比已生成的JSON文件                                         │
-│  └─ 自动生成缺失的JSON数据                                        │
-└─────────────────────────────────────────────────────────────────┘
-                                │
-                                ▼
-┌─────────────────────────────────────────────────────────────────┐
-│  prepare_data                                                   │
-│  ├─ 获取店铺ID                                                   │
-│  ├─ 检测数据可用性（卫星图/人流/促销）                              │
-│  ├─ 加载卫星图像（base64）                                        │
-│  └─ 加载真实销售等级                                              │
-└─────────────────────────────────────────────────────────────────┘
-                                │
-                                ▼
-┌─────────────────────────────────────────────────────────────────┐
-│                      训练阶段循环                                 │
-│  ┌────────────────────────────────────────────────────────────┐ │
-│  │                                                            │ │
-│  │  load_month ──► predict_initial ──► reflect ──► increment  │ │
-│  │       ▲                                              │     │ │
-│  │       └──────────────── 下一月份 ◄───────────────────┘     │ │
-│  │                                                            │ │
-│  └────────────────────────────────────────────────────────────┘ │
-│                                                                 │
-│  训练月份：202204 - 202402（23个月）                              │
-└─────────────────────────────────────────────────────────────────┘
-                                │ 训练完成
-                                ▼
-┌─────────────────────────────────────────────────────────────────┐
-│  switch_to_predict                                              │
-│  └─ 切换到预测阶段，重置月份索引                                   │
-└─────────────────────────────────────────────────────────────────┘
-                                │
-                                ▼
-┌─────────────────────────────────────────────────────────────────┐
-│                      预测阶段循环                                 │
-│  ┌────────────────────────────────────────────────────────────┐ │
-│  │                                                            │ │
-│  │  load_month ──► predict_initial ──► save_initial           │ │
-│  │       ▲                                  │                 │ │
-│  │       │                                  ▼                 │ │
-│  │       │                    predict_with_reflection         │ │
-│  │       │                    (加载同月份历史反思)               │ │
-│  │       │                                  │                 │ │
-│  │       └────────── 下一月份 ◄─────────────┘                 │ │
-│  │                                                            │ │
-│  └────────────────────────────────────────────────────────────┘ │
-│                                                                 │
-│  预测月份：202403 - 202502（12个月）                              │
-└─────────────────────────────────────────────────────────────────┘
-                                │ 预测完成
-                                ▼
-┌─────────────────────────────────────────────────────────────────┐
-│  evaluate                                                       │
-│  ├─ 计算 QWK（等级预测准确性）                                     │
-│  ├─ 计算 MAE/MAPE/wMAPE（等级误差）                                │
-│  └─ 生成评估报告                                                  │
-└─────────────────────────────────────────────────────────────────┘
-                                │
-                                ▼
-┌─────────────────────────────────────────────────────────────────┐
-│                            END                                  │
-└─────────────────────────────────────────────────────────────────┘
-```
+Before forecasting, the system checks:
+- raw sales data
+- traffic CSV availability
+- promotion CSV availability
+- satellite image availability
+- already-generated monthly JSON files
 
-### 节点详解
+If generated JSON is missing, the system can automatically build it from the source data.
 
-| 节点 | 功能 | 输入 | 输出 |
-|------|------|------|------|
-| `check_data` | 检查并生成数据 | shop_name/shop_id | data_report |
-| `prepare_data` | 初始化店铺数据 | shop_name | shop_data, satellite_image |
-| `load_month` | 加载月份数据 | month_index | month_data, prompt_type |
-| `predict_initial` | 初始预测 | month_data | prediction |
-| `reflect` | 反思分析 | prediction, actual | reflection_record |
-| `predict_with_reflection` | 反思后预测 | month_data, reflections | prediction |
-| `evaluate` | 计算指标 | all_results | evaluation |
+## Data Formats
 
----
-
-## 数据检查与自动生成
-
-系统在预测前会自动检查数据完整性：
-
-### 检查流程
-
-```
-┌─────────────────────────────────────────────────────────────────┐
-│  1. 检查原始数据                                                 │
-│     ├─ 销量数据：使用 shop_sales_stats.xlsx 快速检查              │
-│     ├─ 人流数据：检查 traffic CSV 中是否有该店铺                   │
-│     ├─ 促销数据：检查 promotion CSV                              │
-│     └─ 卫星图像：检查 {shop_id}.png 是否存在                      │
-└─────────────────────────────────────────────────────────────────┘
-                                │
-                                ▼
-┌─────────────────────────────────────────────────────────────────┐
-│  2. 检查已生成的JSON                                             │
-│     ├─ 销量JSON：data/processed/shop_{id}/sales/                 │
-│     └─ 促销JSON：data/processed/shop_{id}/promotion/             │
-└─────────────────────────────────────────────────────────────────┘
-                                │
-                                ▼
-┌─────────────────────────────────────────────────────────────────┐
-│  3. 对比并生成缺失数据                                            │
-│     ├─ 如果JSON缺失，自动调用生成脚本                              │
-│     └─ 根据人流数据可用性选择脚本                                  │
-└─────────────────────────────────────────────────────────────────┘
-```
-
-### 输出示例
-
-```
-[data_check] 店铺: 島之内店 (271122)
-[data_check] === 原始数据检查 ===
-  销量数据: ✓ (36个月)
-  人流数据: ✓ (36个月)
-  促销数据: ✓
-  卫星图像: ✓
-[data_check] === 已生成数据检查 ===
-  销量JSON: 0个文件
-  促销JSON: 0个文件
-[data_check] 需要生成 35 个月份的JSON数据
-[data_check] 开始自动生成数据...
-[generate] 成功: 店铺 島之内店 (271122): 生成 35 个JSON文件
-```
-
----
-
-## 数据结构
-
-### 销量 JSON 格式
+### Monthly sales JSON
 
 ```json
 {
@@ -391,7 +231,7 @@ results/
 }
 ```
 
-### 促销 JSON 格式
+### Promotion JSON
 
 ```json
 {
@@ -403,7 +243,7 @@ results/
 }
 ```
 
-### 反思记录格式
+### Reflection record
 
 ```json
 {
@@ -424,10 +264,10 @@ results/
 }
 ```
 
-### 销售等级定义
+## Sales Level Definition
 
-| 等级 | 销售额范围（日元） | 区间平均值 |
-|------|------------------|-----------|
+| Level | Sales range (JPY) | Interval mean |
+|---|---|---|
 | 1 | 0 - 10,000 | 5,000 |
 | 2 | 10,000 - 100,000 | 55,000 |
 | 3 | 100,000 - 300,000 | 200,000 |
@@ -449,196 +289,91 @@ results/
 | 19 | 8,100,000 - 10,000,000 | 9,050,000 |
 | 20 | 10,000,000+ | 10,000,000 |
 
----
+## Prompt-Type Selection
 
-## Prompt类型选择
+Prompt templates are selected dynamically based on available monthly data:
 
-系统根据每个月份实际可用的数据动态选择 Prompt 类型：
+| Available data | Prompt type | Dimensions |
+|---|---|---|
+| core reasoning only | `11` | baseline, trend, time, menu |
+| multi-angle reasoning only | `12` | baseline, trend, time, menu |
+| + satellite image | `22` | baseline, trend, geography, time, menu |
+| + satellite image + traffic | `42` | above + crowd flow |
+| + satellite image + promotion | `52` | above + promotion |
+| + satellite image + traffic + promotion | `32` | full feature set |
 
-| 可用数据 | Prompt类型 | 输入维度 |
-|---------|-----------|---------|
-| 分析时只考虑核心原因（后缀1） | 输入11 | Baseline, Trend, Time, Menu |
-| 分析时考虑不同角度（后缀2） | 输入12 | Baseline, Trend, Time, Menu |
-| +卫星图像 | 输入22 | Baseline, Trend, Geography, Time, Menu |
-| +卫星图像 + 人流 | 输入42 | 上述 + Crowd Flow |
-| +卫星图像 + 促销 | 输入52 | 上述 + Promotion |
-| +卫星图像 + 人流 + 促销 | 输入32 | 全部7维度 |
+Only a subset of stores has promotion data, so promotion-aware prompt types apply only where that data exists.
 
-**注意：** 只有以下6家店铺有促销活动数据，这些店铺会使用含促销数据的Prompt模板：
-- 山陽下市店（330155）
-- 西宮北インター店（282007）
-- 諸口店（272085）
-- 星田店（274145）
-- 立川店（310112）
-- 神水店（430079）
+The final template selection is managed centrally by [task1_prompt_registry.py](/Users/xiepingguo/Desktop/202603/月度销量预测材料_副本3/task1_monthly_prediction/utils/task1_prompt_registry.py).
 
-### 选择逻辑
+## Reflection Learning
 
-```python
-def select_prompt_type_by_capabilities(
-    has_satellite: bool,
-    has_traffic: bool,
-    has_promotion: bool,
-    no_satellite_prompt: str = "输入11",
-):
-    if not has_satellite:
-        return no_satellite_prompt
-    if has_traffic and has_promotion:
-        return "输入32"
-    if has_traffic:
-        return "输入42"
-    if has_promotion:
-        return "输入52"
-    return "输入22"
-```
+During training:
+- the system predicts one month
+- compares the result with ground truth
+- records either an error reflection or a confirmed correct pattern
 
-实际运行时：
-- 店铺级阶段 `data_prepare` 会根据原始数据可用性做一次初选
-- 月份级阶段 `load_month` 会根据当月 `sales_json/promotion_json` 的真实内容重新选择
-- 最终使用的模板路径、能力要求、选择规则统一由 [task1_prompt_registry.py](/Users/xiepingguo/Desktop/202603/月度销量预测材料_副本3/task1_monthly_prediction/utils/task1_prompt_registry.py) 管理
+During future prediction:
+- the system loads historical reflections for the same month in prior years
+- uses them to refine the next prediction
 
----
+Reflection record types:
+- `*_reflection.json`: error analysis and corrected reasoning
+- `*_true.json`: successful patterns worth preserving
 
-## 反思学习机制
+Trend rules:
+- upward if all year-over-year comparisons rise
+- downward if all comparisons fall
+- fluctuating otherwise
 
-### 工作原理
+## Evaluation Metrics
 
-```
-┌─────────────────────────────────────────────────────────────┐
-│                      训练阶段                                │
-│                                                             │
-│   202204 预测 → 对比真实值 → 生成反思记录                      │
-│   202205 预测 → 对比真实值 → 生成反思记录                      │
-│   ...                                                       │
-│   202402 预测 → 对比真实值 → 生成反思记录                      │
-│                                                             │
-└─────────────────────────────────────────────────────────────┘
-                              │
-                              ▼
-┌─────────────────────────────────────────────────────────────┐
-│                      预测阶段                                │
-│                                                             │
-│   202404 预测时：                                            │
-│   ├─ 初始预测（不使用反思）                                    │
-│   └─ 反思后预测（加载 202304, 202204 的反思记录）              │
-│                                                             │
-│   202405 预测时：                                            │
-│   ├─ 初始预测                                                │
-│   └─ 反思后预测（加载 202305, 202205 的反思记录）              │
-│                                                             │
-└─────────────────────────────────────────────────────────────┘
-```
+### QWK
 
-### 反思记录类型
+Quadratic Weighted Kappa measures agreement on sales-level prediction:
+- `1.0` means perfect agreement
+- `0.0` is comparable to random guessing
+- `< 0` is worse than random guessing
 
-1. **错误反思** (`*_reflection.json`)
-   - 分析预测错误原因
-   - 记录修正过程
-   - 提供修正后的推理
+### Other metrics
 
-2. **正确记录** (`*_true.json`)
-   - 记录成功的预测案例
-   - 固化正确的推理模式
+| Metric | Meaning | Calculation basis |
+|---|---|---|
+| Accuracy | exact level match ratio | sales level |
+| MAE | mean absolute error | actual sales amount |
+| MAPE | mean absolute percentage error | actual sales amount |
+| wMAPE | weighted mean absolute percentage error | actual sales amount |
 
-### 趋势计算规则
+Important note:
+- training metrics focus on level prediction quality
+- forecast-stage MAE, MAPE, and wMAPE are evaluated against actual business sales amounts
 
-- 使用该店铺3年整的数据统计历史趋势
-- 统计同月份在不同年份的变化方向
-- 全部上涨 → `upward`
-- 全部下降 → `downward`
-- 混合 → `fluctuating`
+## Main Files
 
----
+### Core files
 
-## 评估指标
+| File | Purpose |
+|---|---|
+| `config.py` | API, path, and experiment config |
+| `state.py` | LangGraph state definitions |
+| `graph.py` | workflow graph construction |
+| `run.py` | CLI entrypoint |
 
-### QWK (Quadratic Weighted Kappa)
+### Node files
 
-衡量等级预测的一致性：
-- QWK = 1.0：完美预测
-- QWK = 0.0：与随机猜测相当
-- QWK < 0：比随机猜测更差
+| File | Purpose |
+|---|---|
+| `nodes/data_check.py` | source-data validation and JSON generation |
+| `nodes/data_prepare.py` | data preparation and capability detection |
+| `nodes/load_month.py` | monthly JSON loading and prompt selection |
+| `nodes/predict.py` | initial and reflection-aware prediction |
+| `nodes/reflect.py` | error analysis and reflection record generation |
+| `nodes/evaluate.py` | metric computation |
 
-### 其他指标
+### Utility files
 
-| 指标 | 说明 | 计算方式 |
-|------|------|---------|
-| Accuracy | 等级完全匹配的比例 | 基于销售等级 |
-| MAE | 平均绝对误差 | **基于真实销售额**（如MAE=707,772表示平均误差70万日元） |
-| MAPE | 平均绝对百分比误差 | **基于真实销售额**（如MAPE=10.55%表示平均误差10.55%） |
-| wMAPE | 加权平均绝对百分比误差 | **基于真实销售额** |
-
-**重要说明：**
-- **训练阶段**：所有指标基于销售等级计算（因为训练阶段主要关注等级预测能力）
-- **预测阶段**：
-  - QWK和Accuracy基于销售等级计算（衡量等级预测准确性）
-  - MAE、MAPE、wMAPE基于真实销售额计算（衡量实际业务误差）
-  - 预测销售额 = 等级转换的区间平均值
-  - 真实销售额 = 从`shop_sales_stats.xlsx`读取的实际销售数据
-
-### 评估报告示例
-
-```
-============================================================
-评估报告
-============================================================
-店铺ID: 330155
-店铺名: 山陽下市店
-
---- 训练阶段 ---
-样本数: 23
-QWK: 0.6585
-准确率: 0.1739
-MAE: 0.9565
-MAPE: 5.62%
-wMAPE: 5.68%
-
---- 预测阶段（初始）---
-预测月份: 12, 有真实值: 12
-QWK: 0.5957
-准确率: 0.1667
-MAE: 1.0833
-MAPE: 6.37%
-wMAPE: 6.43%
-
---- 预测阶段（反思后）---
-预测月份: 12, 有真实值: 12
-QWK: 0.6859
-准确率: 0.1667
-MAE: 0.8333
-MAPE: 4.90%
-wMAPE: 4.95%
-============================================================
-```
-
----
-
-## 文件说明
-
-### 核心文件
-
-| 文件 | 说明 |
-|------|------|
-| `config.py` | API配置、路径配置、实验参数 |
-| `state.py` | LangGraph 状态类型定义 |
-| `graph.py` | 工作流图构建与条件分支 |
-| `run.py` | CLI 入口，支持多种运行模式 |
-
-### 节点文件
-
-| 文件 | 说明 |
-|------|------|
-| `nodes/data_check.py` | 数据检查：检测原始数据、对比JSON、自动生成 |
-| `nodes/data_prepare.py` | 数据准备：检测可用性、加载基础数据 |
-| `nodes/load_month.py` | 月份加载：读取JSON、选择Prompt类型 |
-| `nodes/predict.py` | 预测：初始预测、反思后预测 |
-| `nodes/reflect.py` | 反思：分析错误、生成记录 |
-| `nodes/evaluate.py` | 评估：计算QWK等指标 |
-
-### 工具文件
-
-| 文件 | 说明 |
-|------|------|
-| `utils/data_loader.py` | 数据加载、Prompt类型选择 |
-| `utils/prompt_builder.py` | Prompt模板加载与构建 |
-| `utils/llm_client.py` | LLM API调用、JSON解析、重试机制 |
+| File | Purpose |
+|---|---|
+| `utils/data_loader.py` | data loading and prompt-type selection |
+| `utils/prompt_builder.py` | prompt template loading and composition |
+| `utils/llm_client.py` | LLM API calls, JSON parsing, and retry logic |

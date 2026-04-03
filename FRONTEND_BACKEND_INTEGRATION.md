@@ -1,55 +1,58 @@
-# 前后端集成指南
+# Frontend/Backend Integration Guide
 
-## 概述
+## Overview
 
-本文档说明如何让前端和后端正常协作，解决API接口不匹配的问题。
+This guide explains how the frontend and backend are aligned so the application can run without API contract mismatches.
 
-## 🔧 后端适配修改
+## Backend Compatibility Changes
 
-### 1. 认证处理适配
+### 1. Authentication handling
 
-**问题**: 前端发送JWT token和clientid，但后端没有验证逻辑
-**解决**: 添加认证中间件，暂时跳过验证但记录请求信息
+**Problem**: The frontend sends a JWT token and `clientid`, but the backend did not implement validation logic.
+
+**Solution**: Add an auth middleware that records request metadata and temporarily skips strict validation in development mode.
 
 ```python
 # api/main.py
 @app.middleware("http")
 async def auth_middleware(request: Request, call_next):
-    # 获取并记录认证头，但不验证（开发模式）
+    # Read auth headers for diagnostics, but do not validate them in development
     auth_header = request.headers.get("Authorization")
     clientid_header = request.headers.get("clientid")
-    
-    # 记录请求信息用于调试
+
+    # Log request information for debugging
     print(f"Request: {request.method} {request.url}")
-    
+
     response = await call_next(request)
     return response
 ```
 
-### 2. 数据模型适配
+### 2. Data-model alignment
 
-**问题**: 前端使用驼峰命名，后端期望不同格式
-**解决**: 修改后端模型使用前端的命名约定
+**Problem**: The frontend uses camelCase while the backend originally expected different naming.
+
+**Solution**: Update backend request/response models to follow frontend naming conventions.
 
 ```python
-# api/models.py - 新增适配模型
+# api/models.py
 class NewStoreRequest(BaseModel):
     latitude: float
     longitude: float
-    characteristics: Characteristics  # 使用驼峰命名
-    poiCounts: PoiCounts             # 使用驼峰命名
+    characteristics: Characteristics
+    poiCounts: PoiCounts
 
 class NewStorePredictionAPIResponse(BaseModel):
     similar_stores: List[SimilarStoreAPI]
     top1_prediction: float
     top2_avg: float
-    # ... 其他字段
+    # ...
 ```
 
-### 3. 新店铺预测接口适配
+### 3. New-store prediction endpoint behavior
 
-**问题**: 原接口依赖复杂的ML服务，可能初始化失败
-**解决**: 保留统一接口，失败时返回明确错误码，不再走 mock
+**Problem**: The original endpoint depended on a heavier ML path that could fail during initialization.
+
+**Solution**: Keep the unified endpoint and return explicit error codes on failure instead of silently falling back to mock data.
 
 ```python
 # api/routers/task2_newstore.py
@@ -60,53 +63,54 @@ async def predict_new_store(request: NewStoreRequest):
         raise
 ```
 
-### 4. 店铺数据扩展
+### 4. Expanded sample store coverage
 
-**问题**: 原来只有2个示例店铺
-**解决**: 扩展到8个示例店铺，覆盖东京和大阪主要区域
+**Problem**: The project originally exposed only two sample stores.
+
+**Solution**: Expand the sample set to eight stores covering major Tokyo and Osaka areas.
 
 ```python
-# api/services.py - 扩展店铺数据
+# api/services.py
 def load_shop_info() -> dict:
     return {
         "330155": {"storeId": "330155", "storeName": "山陽下市店", ...},
         "271122": {"storeId": "271122", "storeName": "布施駅前店", ...},
         "330090": {"storeId": "330090", "storeName": "新宿店", ...},
         "271100": {"storeId": "271100", "storeName": "梅田店", ...},
-        # ... 更多店铺
+        # ...
     }
 ```
 
-## 🚀 启动指南
+## Startup Guide
 
-### 1. 启动后端服务
+### 1. Start the backend
 
-使用前端兼容启动脚本：
+Use the frontend-compatible startup script:
 
 ```bash
 cd 月度销量预测材料_副本3
 bash start_api_frontend_compatible.sh
 ```
 
-这个脚本会：
-- 检查并安装基础依赖（FastAPI、uvicorn等）
-- 跳过可选依赖的强制检查
-- 启动服务在 http://localhost:8000
+The script will:
+- install baseline dependencies if needed
+- skip strict checks for optional packages
+- start the API on `http://localhost:8000`
 
-### 2. 测试后端API
+### 2. Test the backend API
 
 ```bash
 cd 月度销量预测材料_副本3
 python test_api.py
 ```
 
-测试脚本会验证：
-- 健康检查接口
-- 店铺列表接口
-- 预测报告接口
-- 新店铺预测接口
+The script validates:
+- health endpoint
+- store list endpoint
+- prediction report endpoint
+- new-store prediction endpoint
 
-### 3. 启动前端服务
+### 3. Start the frontend
 
 ```bash
 cd 前端/pkuscl-llm
@@ -114,84 +118,89 @@ npm install
 npm run dev
 ```
 
-前端会连接到 `http://1.14.131.78:28040`（硬编码在request.ts中）
+The frontend is currently configured to talk to `http://1.14.131.78:28040` in `request.ts`.
 
-## 🔍 API接口状态
+## API Status
 
-| 接口 | 路径 | 状态 | 说明 |
-|------|------|------|------|
-| 健康检查 | `GET /health` | ✅ 正常 | 基础健康检查 |
-| 店铺列表 | `GET /api/v1/monthly/stores` | ✅ 正常 | 返回8个示例店铺 |
-| 预测报告 | `GET /api/v1/monthly/prediction/{storeId}` | ⚠️ 部分可用 | 需要LangGraph服务 |
-| 新店铺预测 | `POST /api/v1/newstore/predict` | ✅ 正常 | 真实新链路；失败时直接返回 503/504/500 |
+| Endpoint | Path | Status | Notes |
+|---|---|---|---|
+| Health check | `GET /health` | OK | Basic process health |
+| Store list | `GET /api/v1/monthly/stores` | OK | Returns 8 sample stores |
+| Prediction report | `GET /api/v1/monthly/prediction/{storeId}` | Partial | Requires the LangGraph service path |
+| New-store prediction | `POST /api/v1/newstore/predict` | OK | Uses the real path and returns `503`/`504`/`500` directly on failure |
 
-## 🐛 故障排除
+## Troubleshooting
 
-### 1. 后端启动失败
+### 1. Backend fails to start
 
-**症状**: 导入错误或依赖缺失
-**解决**: 
+**Symptoms**: import errors or missing packages
+
+**Fix**:
+
 ```bash
-# 重新创建虚拟环境
 rm -rf .venv
 python3 -m venv .venv
 source .venv/bin/activate
 pip install fastapi uvicorn pydantic pandas python-dotenv
 ```
 
-### 2. 前端连接失败
+### 2. Frontend cannot connect
 
-**症状**: 网络错误或CORS问题
-**解决**:
-1. 确认后端服务在 http://localhost:8000 运行
-2. 检查前端的baseUrl配置
-3. 查看浏览器控制台的网络错误
+**Symptoms**: network errors or CORS failures
 
-### 3. 新店铺预测返回错误
+**Fix**:
+1. Confirm the backend is running on `http://localhost:8000`
+2. Check the frontend `baseUrl`
+3. Inspect browser network errors in DevTools
 
-**症状**: 500错误或服务不可用
-**解决**: 现在不会自动降级。优先检查 `.env`、`TASK2_RF_SOURCE_CSV`、`TASK2_RF_IMAGE_DIR` 和外部依赖是否可用。
+### 3. New-store prediction returns an error
 
-### 4. 预测报告生成失败
+**Symptoms**: HTTP 500 or service unavailable
 
-**症状**: 404或生成超时
-**解决**: 
-- 店铺330155有真实数据，其他店铺可能需要生成
-- 生成过程可能需要几分钟
+**Fix**: The endpoint no longer auto-downgrades. Check `.env`, `TASK2_RF_SOURCE_CSV`, `TASK2_RF_IMAGE_DIR`, and the required external dependencies first.
 
-## 📝 开发注意事项
+### 4. Prediction report generation fails
 
-### 1. 前端不需要修改
+**Symptoms**: 404 or generation timeout
 
-- 保持前端代码不变
-- 后端完全适配前端的数据格式和认证方式
+**Fix**:
+- Store `330155` has real data already
+- Other stores may still need report generation
+- Initial generation can take several minutes
 
-### 2. 认证处理
+## Development Notes
 
-- 当前跳过JWT验证（开发模式）
-- 生产环境需要实现真实的JWT验证逻辑
+### 1. The frontend does not need code changes
 
-### 3. 数据格式
+- Keep the frontend unchanged
+- The backend now adapts to the frontend's data format and auth conventions
 
-- 后端完全使用前端期望的驼峰命名
-- API响应格式与前端类型定义匹配
+### 2. Authentication
 
-### 4. 错误处理
+- JWT validation is currently skipped in development mode
+- Production should implement real JWT validation
 
-- 服务不可用时返回明确错误码
-- 提供有意义的错误信息
+### 3. Data format
 
-## 🎯 下一步优化
+- The backend exposes frontend-friendly camelCase payloads where needed
+- Response formats match the frontend type definitions
 
-1. **实现真实的JWT验证**
-2. **优化预测服务的依赖管理**
-3. **添加更多的错误处理和日志**
-4. **实现数据库持久化**
-5. **添加API限流和缓存**
+### 4. Error handling
 
-## 📞 支持
+- Service failures now return explicit error codes
+- Error messages are more actionable for debugging
 
-如果遇到问题：
-1. 查看后端日志输出
-2. 运行 `python test_api.py` 诊断
-3. 检查浏览器开发者工具的网络面板
+## Next Improvements
+
+1. Implement real JWT validation
+2. Improve prediction-service dependency management
+3. Add more detailed logs and error handling
+4. Add database persistence
+5. Introduce API rate limiting and caching
+
+## Support
+
+If issues persist:
+1. Check backend logs
+2. Run `python test_api.py`
+3. Inspect the browser network tab in DevTools

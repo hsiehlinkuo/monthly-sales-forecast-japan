@@ -1,43 +1,47 @@
 # API Smoke Checklist
 
-本清单用于快速确认任务1/任务2核心接口可用。
+Use this checklist to quickly confirm that the core Task 1 and Task 2 endpoints are working.
 
-## 1) 启动服务
+## 1. Start the service
 
 ```bash
 ./start_api.sh
 ```
 
-默认监听 `http://127.0.0.1:8000`。
+The default bind address is `http://127.0.0.1:8000`.
 
-## 2) 轻量必检项（推荐每次改动后执行）
+## 2. Lightweight required checks
+
+Recommended after every meaningful change:
 
 ```bash
 python scripts/smoke_api_checks.py
 ```
 
-默认检查：
+Default checks:
 - `GET /health`
 - `GET /api/v1/monthly/stores`
 - `GET /api/v1/monthly/stores/{store_id}`
 - `GET /api/v1/monthly/prediction/{store_id}/status`
 
-可选（治理可观测）：
+Optional governance and observability checks:
 - `GET /api/v1/monthly/runs/overview?scan_limit=50`
 - `GET /api/v1/monthly/runs/dashboard?scan_limit=50&recent_limit=10`
 - `GET /api/v1/monthly/runs?limit=5&offset=0`
 
-## 3) 可选重型检查（发布前执行）
+## 3. Optional heavyweight checks
+
+Recommended before a release:
 
 ```bash
 python scripts/smoke_api_checks.py --run-task2-predict --run-task1-predict-now
 ```
 
-说明：
-- 会触发真实预测调用，依赖外部模型/API与网络。
-- 可能耗时较长。
+Notes:
+- These calls trigger real predictions and depend on external models, APIs, and network access.
+- They can take noticeably longer to complete.
 
-## 4) 常用参数
+## 4. Common Parameters
 
 ```bash
 python scripts/smoke_api_checks.py \
@@ -46,8 +50,8 @@ python scripts/smoke_api_checks.py \
   --timeout 20
 ```
 
-## 5) 结果判定
+## 5. Interpreting Results
 
-- 全部通过：脚本退出码 `0`
-- 任一失败：脚本退出码 `1`
-- 服务未启动时会显示 `Connection refused`，先启动 API 再重试
+- All checks passed: exit code `0`
+- Any check failed: exit code `1`
+- If the service is not running, you will usually see `Connection refused`; start the API and retry

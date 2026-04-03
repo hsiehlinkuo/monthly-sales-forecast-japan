@@ -1,291 +1,261 @@
-# 启动脚本说明
+# Startup Scripts Guide
 
-## 可用的启动脚本
+## Available Startup Scripts
 
-系统提供了4个启动脚本，适用于不同场景：
+The project provides four startup scripts for different scenarios:
 
-### 1. start_api.sh（推荐 - 交互式）
+### 1. `start_api.sh` (recommended for interactive development)
 
-**特点**：
-- ✓ 检查环境变量
-- ✓ 检查关键依赖（FastAPI、PyTorch、langgraph）
-- ⚠ 发现缺失依赖时**询问用户**是否安装
-- ✓ 适合开发环境
+**Features**
+- Checks environment variables
+- Checks key dependencies (`FastAPI`, `PyTorch`, `langgraph`)
+- Prompts before installing missing dependencies
+- Best for local development
 
-**使用场景**：
-- 本地开发
-- 需要控制是否安装依赖
-- 想要了解系统状态
+**Best for**
+- Local development
+- Cases where you want control over dependency installation
+- Investigating the current runtime state
 
-**启动方式**：
+**Usage**
+
 ```bash
 ./start_api.sh
 ```
 
-**行为**：
+**Typical behavior**
+
+```text
+1. Checking environment variables... OK
+2. Checking Python environment... OK
+3. Checking virtual environment... OK
+4. Checking key dependencies...
+   Warning: langgraph is not installed (required for Task 1 forecasting)
+   Install missing dependencies? (y/n) _
 ```
-1. 检查环境变量... ✓
-2. 检查Python环境... ✓
-3. 检查虚拟环境... ✓
-4. 检查关键依赖...
-   ⚠ langgraph未安装（任务1预测功能需要）
-   是否安装缺失的依赖? (y/n) _
-```
 
----
+### 2. `start_api_auto.sh` (recommended for servers / production)
 
-### 2. start_api_auto.sh（推荐 - 生产/服务器）
+**Features**
+- Checks environment variables
+- Checks all key dependencies
+- Automatically installs missing dependencies
+- Production defaults with no `--reload`
+- Enables a long keep-alive timeout by default: `900s`
+- Best for long-running servers, containers, and CI/CD
 
-**特点**：
-- ✓ 检查环境变量
-- ✓ 检查所有关键依赖
-- ✓ **自动安装**缺失依赖（无需交互）
-- ✓ 生产默认配置：**不使用 `--reload`**
-- ✓ 默认启用长连接超时：`keep-alive=900s`
-- ✓ 适合服务器常驻、容器与CI/CD
+**Best for**
+- Server deployments
+- Docker containers
+- CI/CD pipelines
+- Automation scripts
 
-**使用场景**：
-- 服务器部署
-- Docker容器
-- CI/CD流水线
-- 自动化脚本
+**Usage**
 
-**启动方式**：
 ```bash
 ./start_api_auto.sh
 ```
 
-**行为**：
+**Typical behavior**
+
+```text
+1. Checking environment variables... OK
+2. Checking Python environment... OK
+3. Checking virtual environment... OK
+4. Checking key dependencies...
+   Warning: langgraph is not installed (required for Task 1 forecasting)
+   Installing missing dependencies automatically...
+   [running pip install -r requirements.txt]
+   Dependencies installed successfully
+5. Starting API service...
 ```
-1. 检查环境变量... ✓
-2. 检查Python环境... ✓
-3. 检查虚拟环境... ✓
-4. 检查关键依赖...
-   ⚠ langgraph未安装（任务1预测功能需要）
-   自动安装缺失的依赖...
-   [自动执行 pip install -r requirements.txt]
-   ✓ 依赖安装完成
-5. 启动API服务...
-```
 
----
+### 3. `start_api_extended_timeout.sh` (compatibility entrypoint)
 
-### 3. start_api_extended_timeout.sh（兼容入口）
+**Features**
+- Preserves the historical script name for older deployment tooling
+- Internally redirects to `start_api_auto.sh`
+- Keeps the extended timeout default (`keep-alive=900s`)
 
-**特点**：
-- ✓ 保留历史脚本名，避免旧部署脚本失效
-- ✓ 内部重定向到 `start_api_auto.sh`
-- ✓ 默认沿用扩展超时（`keep-alive=900s`）
+**Best for**
+- Backward compatibility with older commands
+- New deployments should prefer `start_api_auto.sh`
 
-**使用场景**：
-- 仅用于兼容旧命令
-- 新部署建议直接使用 `start_api_auto.sh`
+**Usage**
 
-**启动方式**：
 ```bash
 ./start_api_extended_timeout.sh
 ```
 
-**说明**：
+**Notes**
+
 ```bash
 ./start_api_extended_timeout.sh
-# 等价于执行 start_api_auto.sh（并注入默认超时环境变量）
+# Equivalent to start_api_auto.sh with the default timeout environment injected
 ```
 
----
+### 4. `start_api_frontend_compatible.sh` (frontend integration mode)
 
-### 4. start_api_frontend_compatible.sh（前端联调模式）
+**Features**
+- Compatibility-oriented startup flow for frontend integration work
+- Checks baseline dependencies before startup
+- Keeps common frontend-integration prompts and defaults
 
-**特点**：
-- ✓ 面向前端联调的兼容启动流程
-- ✓ 启动前做基础依赖检查
-- ✓ 保留前端开发期常用配置与提示
+**Best for**
+- Frontend/backend integration testing
+- Quickly validating request flows from the frontend
 
-**使用场景**：
-- 前后端联调
-- 需要快速验证前端请求链路
+**Usage**
 
-**启动方式**：
 ```bash
 ./start_api_frontend_compatible.sh
 ```
 
----
+## Dependency Installation Comparison
 
-## 依赖安装行为对比
+| Script | First run | Later runs with missing deps | User interaction |
+|---|---|---|---|
+| `start_api.sh` | Auto-installs | Prompts the user | Yes |
+| `start_api_auto.sh` | Auto-installs | Auto-installs | No |
+| `start_api_extended_timeout.sh` | Reuses `start_api_auto.sh` | Reuses `start_api_auto.sh` | No |
+| `start_api_frontend_compatible.sh` | Installs baseline deps | Auto-installs baseline deps | No |
 
-| 脚本 | 首次运行 | 后续运行（缺少依赖） | 用户交互 |
-|------|----------|---------------------|----------|
-| start_api.sh | 自动安装 | 询问用户 | 需要 |
-| start_api_auto.sh | 自动安装 | 自动安装 | 不需要 |
-| start_api_extended_timeout.sh | 复用 start_api_auto.sh | 复用 start_api_auto.sh | 不需要 |
-| start_api_frontend_compatible.sh | 自动安装基础依赖 | 自动补齐基础依赖 | 不需要 |
+## Dependency Checks
 
-## 检查的依赖
+### `start_api.sh` checks
+- `FastAPI`
+- `PyTorch`
+- `langgraph`
 
-### start_api.sh 检查：
-- FastAPI
-- PyTorch
-- **langgraph**（新增）
+### `start_api_auto.sh` checks
+- `FastAPI`
+- `PyTorch`
+- `langgraph`
+- `transformers`
+- `faiss`
 
-### start_api_auto.sh 检查：
-- FastAPI
-- PyTorch
-- langgraph
-- transformers
-- faiss
+### `start_api_extended_timeout.sh`
+- Does not perform its own checks
+- Reuses the logic from `start_api_auto.sh`
 
-### start_api_extended_timeout.sh：
-- 不单独检查，复用 `start_api_auto.sh` 的检查逻辑
+## Recommended Usage
 
-## 使用建议
+### Development
 
-### 开发环境
 ```bash
-# 推荐使用交互式脚本
 ./start_api.sh
 ```
 
-### 生产环境 / 服务器
+### Production / servers
+
 ```bash
-# 推荐：统一使用自动脚本（无 --reload）
 ./start_api_auto.sh
 ```
 
-### Docker容器
+### Docker
+
 ```dockerfile
-# Dockerfile
 CMD ["./start_api_auto.sh"]
 ```
 
-### CI/CD流水线
+### CI/CD
+
 ```yaml
-# .github/workflows/deploy.yml
 - name: Start API
   run: ./start_api_auto.sh
 ```
 
-### 长时间预测任务
+### Long-running forecasting jobs
+
 ```bash
-# 直接使用生产脚本（默认已是 900s keep-alive）
 ./start_api_auto.sh
 ```
 
-## 手动安装依赖
+## Manual Dependency Installation
 
-如果不想使用启动脚本自动安装，可以手动安装：
+If you prefer not to rely on the startup scripts for dependency installation:
 
-### 安装所有依赖
+### Install everything
+
 ```bash
 source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-### 只安装任务1依赖
+### Task 1 only
+
 ```bash
 pip install langgraph langchain langchain-openai
 ```
 
-### 只安装任务2依赖
+### Task 2 only
+
 ```bash
 pip install torch transformers faiss-cpu pillow
 ```
 
-### 最小化安装
+### Minimal install
+
 ```bash
 pip install fastapi uvicorn python-dotenv pandas
 ```
 
-## 常见问题
+## FAQ
 
-### Q: 为什么有4个启动脚本？
+### Why are there four startup scripts?
 
-A: 不同场景有不同需求：
-- 开发时需要控制（start_api.sh）
-- 部署时需要自动化（start_api_auto.sh）
-- 历史兼容保留（start_api_extended_timeout.sh）
-- 联调时需要前端兼容模式（start_api_frontend_compatible.sh）
+Because each scenario has different needs:
+- `start_api.sh` for interactive local development
+- `start_api_auto.sh` for automation and deployments
+- `start_api_extended_timeout.sh` for backward compatibility
+- `start_api_frontend_compatible.sh` for frontend/backend integration
 
-### Q: 哪个脚本最适合我？
+### Which script should I use?
 
-A: 
-- **本地开发**: `start_api.sh`
-- **服务器部署**: `start_api_auto.sh`
-- **长时间预测**: `start_api_auto.sh`
-- **前后端联调**: `start_api_frontend_compatible.sh`
+- **Local development**: `start_api.sh`
+- **Server deployment**: `start_api_auto.sh`
+- **Long-running predictions**: `start_api_auto.sh`
+- **Frontend/backend integration**: `start_api_frontend_compatible.sh`
 
-### Q: 自动安装会不会很慢？
+### Will automatic installation be slow?
 
-A: 
-- 首次安装：5-10分钟（下载所有依赖）
-- 后续启动：如果依赖完整，几秒钟即可启动
-- 只有缺失依赖时才会安装
+- First install: roughly 5-10 minutes depending on network speed
+- Later starts: only a few seconds when dependencies are already present
+- Installation only happens when a required dependency is missing
 
-### Q: 可以跳过依赖检查吗？
+### Can I skip dependency checks?
 
-A: 可以，直接使用uvicorn：
+Yes, by running `uvicorn` directly:
+
 ```bash
 source .venv/bin/activate
 uvicorn api.main:app --host 0.0.0.0 --port 8000
 ```
 
-但不推荐，因为缺少依赖会导致功能异常。
+That said, it is not recommended because missing dependencies can break features in less obvious ways.
 
-### Q: 如何在后台运行？
+### How do I run it in the background?
 
-A: 
 ```bash
-# 方法1：使用nohup
+# Option 1: nohup
 nohup ./start_api_auto.sh > api.log 2>&1 &
 
-# 方法2：使用screen
+# Option 2: screen
 screen -S api
 ./start_api_auto.sh
 
-# 方法3：使用进程管理器（systemd/supervisor/pm2等）
+# Option 3: a process manager such as systemd/supervisor/pm2
 ```
 
-推荐直接使用仓库内的 systemd 安装脚本，见：
+For `systemd`, use the installer in this repo:
 `docs/SYSTEMD_DEPLOYMENT.md`
 
-### Q: 如何停止服务？
+### How do I stop the service?
 
-A: 
 ```bash
-# 方法1：如果在前台运行
+# If running in the foreground
 Ctrl+C
 
-# 方法2：如果在后台运行
+# If running in the background
 pkill -f "uvicorn api.main:app"
-
-# 方法3：查找进程ID
-ps aux | grep uvicorn
-kill <PID>
 ```
-
-## 脚本选择流程图
-
-```
-开始
-  ↓
-是否在生产环境/CI/CD？
-  ├─ 是 → start_api_auto.sh
-  └─ 否 ↓
-是否需要控制依赖安装？
-  ├─ 是 → start_api.sh
-  └─ 否 → start_api_auto.sh
-```
-
-## 总结
-
-| 需求 | 推荐脚本 |
-|------|----------|
-| 本地开发 | start_api.sh |
-| 服务器部署 | start_api_auto.sh |
-| Docker容器 | start_api_auto.sh |
-| CI/CD | start_api_auto.sh |
-| 长时间预测 | start_api_auto.sh |
-| 前后端联调 | start_api_frontend_compatible.sh |
-| 快速测试 | start_api.sh |
-
-**默认推荐**: 如果不确定，使用 `start_api_auto.sh`，它会自动处理依赖并按生产方式启动。

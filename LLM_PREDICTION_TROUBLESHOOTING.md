@@ -1,70 +1,74 @@
-# LLM预测失败排查指南
+# LLM Prediction Troubleshooting Guide
 
-## 问题症状
+## Symptom
 
-API返回：
+The API returns:
+
 ```json
 {
   "reasoning": "LLM prediction failed, using similarity-based baseline.",
   "similar_stores": [...],
-  "predicted_sales": null  // 所有店铺的predicted_sales都是null
+  "predicted_sales": null
 }
 ```
 
-## 可能原因
+In this state, every `predicted_sales` value is `null`.
 
-### 1. OpenAI API配置问题
+## Possible Causes
 
-**检查步骤**：
+### 1. OpenAI API configuration issues
+
+**Check**
+
 ```bash
-# 运行诊断脚本
 python3 debug_llm_prediction.py
 ```
 
-**常见问题**：
-- ✗ API密钥未设置或错误
-- ✗ Base URL配置错误
-- ✗ 模型名称不支持vision功能
-- ✗ API配额用尽或限流
+**Common problems**
+- API key is missing or incorrect
+- Base URL is wrong
+- Model name does not support vision input
+- API quota is exhausted or rate-limited
 
-**解决方案**：
+**Fix**
+
 ```bash
-# 检查.env文件
 cat .env | grep OPENAI
 
-# 确保配置正确
 OPENAI_API_KEY=sk-xxx...
 OPENAI_BASE_URL=https://api.openai.com/v1
-OPENAI_MODEL=gpt-4o  # 或 gpt-4-vision-preview
-```
-
-### 2. 模型不支持Vision功能
-
-**问题**：使用的模型不支持图片输入
-
-**检查**：
-- gpt-3.5-turbo ✗ 不支持
-- gpt-4 ✗ 不支持（需要vision版本）
-- gpt-4-vision-preview ✓ 支持
-- gpt-4o ✓ 支持
-- gpt-4o-mini ✓ 支持
-
-**解决方案**：
-```bash
-# 更新.env文件
 OPENAI_MODEL=gpt-4o
 ```
 
-### 3. LLM响应格式解析失败
+### 2. The selected model does not support vision
 
-**问题**：LLM返回的JSON格式不符合预期
+**Problem**: The configured model cannot accept image input.
 
-**检查服务器日志**：
+**Check**
+- `gpt-3.5-turbo` - no vision support
+- `gpt-4` - no vision support unless using a vision-capable variant
+- `gpt-4-vision-preview` - supported
+- `gpt-4o` - supported
+- `gpt-4o-mini` - supported
+
+**Fix**
+
 ```bash
-tail -f api.log | grep "解析LLM输出失败"
+OPENAI_MODEL=gpt-4o
 ```
 
-**预期格式**：
+### 3. LLM response parsing fails
+
+**Problem**: The LLM does not return JSON in the expected schema.
+
+**Check logs**
+
+```bash
+tail -f api.log | grep "Failed to parse LLM output"
+```
+
+**Expected format**
+
 ```json
 {
   "reasoning for the monthly average sales of the new store": [
@@ -75,72 +79,71 @@ tail -f api.log | grep "解析LLM输出失败"
 }
 ```
 
-**常见问题**：
-- LLM返回了额外的文本（不是纯JSON）
-- 字段名称不匹配
-- 数值格式错误（如包含逗号）
+**Common parsing issues**
+- The LLM returns explanatory prose around the JSON
+- Field names do not match
+- Numbers include commas or other invalid formatting
 
-**解决方案**：
-检查 `_parse_llm_output` 方法的日志输出，查看原始响应
+**Fix**
 
-### 4. 图片编码或路径问题
+Inspect the raw output logged by `_parse_llm_output`.
 
-**问题**：卫星图片不存在或无法读取
+### 4. Image encoding or path issues
 
-**检查**：
+**Problem**: The satellite image is missing or unreadable.
+
+**Check**
+
 ```bash
-# 检查卫星图片目录
 ls -la data/raw/satellite/ | head -10
-
-# 检查新生成的图片
 ls -la data/satellite_images/ | tail -5
 ```
 
-**解决方案**：
-- 确保Mapbox token有效
-- 检查图片下载是否成功
-- 验证图片格式（应为PNG或JPEG）
+**Fix**
+- Make sure the Mapbox token is valid
+- Confirm the image download step succeeded
+- Verify the file format is PNG or JPEG
 
-### 5. API请求超时或失败
+### 5. API timeout or request failure
 
-**问题**：OpenAI API请求超时或返回错误
+**Problem**: The OpenAI API request times out or returns an error.
 
-**检查日志**：
+**Check logs**
+
 ```bash
 grep -i "error\|timeout\|failed" api.log | tail -20
 ```
 
-**常见错误**：
-- `RateLimitError`: API调用频率超限
-- `APIConnectionError`: 网络连接问题
-- `AuthenticationError`: 认证失败
-- `InvalidRequestError`: 请求参数错误
+**Common errors**
+- `RateLimitError`
+- `APIConnectionError`
+- `AuthenticationError`
+- `InvalidRequestError`
 
-**解决方案**：
-- 增加重试逻辑
-- 降低并发请求数
-- 检查网络连接
-- 验证API密钥
+**Fix**
+- Add or tune retry logic
+- Reduce concurrency
+- Verify network connectivity
+- Recheck the API key
 
-## 快速诊断步骤
+## Quick Diagnostic Flow
 
-### 步骤1: 检查环境配置
+### Step 1: Check environment config
+
 ```bash
 python3 debug_llm_prediction.py
 ```
 
-### 步骤2: 查看服务器日志
-```bash
-# 查看最近的错误
-tail -100 api.log | grep -i "error\|failed"
+### Step 2: Inspect server logs
 
-# 实时监控
+```bash
+tail -100 api.log | grep -i "error\|failed"
 tail -f api.log
 ```
 
-### 步骤3: 测试单个预测
+### Step 3: Test a single prediction
+
 ```bash
-# 使用curl测试
 curl -X POST http://localhost:8000/api/v1/newstore/predict \
   -H "Content-Type: application/json" \
   -d '{
@@ -148,10 +151,10 @@ curl -X POST http://localhost:8000/api/v1/newstore/predict \
     "longitude": 134.02,
     "characteristics": {
       "population": 5000000,
-      "storeLocation": "郊外",
+      "storeLocation": "suburban",
       "storeType": "1",
-      "complexFacilities": "有",
-      "parkingAvailable": "有",
+      "complexFacilities": "yes",
+      "parkingAvailable": "yes",
       "storefrontArea": 20.0,
       "rent": 200000
     },
@@ -165,50 +168,47 @@ curl -X POST http://localhost:8000/api/v1/newstore/predict \
   }'
 ```
 
-### 步骤4: 检查返回结果
+### Step 4: Inspect saved results
+
 ```bash
-# 查看最新的预测结果
 ls -lt results/task2_predictions/ | head -5
 cat results/task2_predictions/NS_*.json | jq '.similar_stores[0].predicted_sales'
 ```
 
-## 临时解决方案
+## Temporary Fallback
 
-如果LLM预测持续失败，系统会自动回退到基于相似度的预测：
+If LLM prediction keeps failing, the system falls back to similarity-based estimates:
 
 ```python
-# 使用相似店铺的平均销量作为预测值
 top1_pred = similar_stores[0].avg_sales
 top2_avg = np.mean([s.avg_sales for s in similar_stores[:2]])
-# ...
 ```
 
-这是一个合理的fallback策略，但预测精度会降低。
+This is a reasonable fallback, but it usually reduces accuracy.
 
-## 代码修复
+## Code Fixes Already Applied
 
-### 已修复的问题
+1. Fixed log format strings that were missing the `f` prefix
 
-1. ✓ 日志格式化字符串缺少 `f` 前缀
-   ```python
-   # 修复前
-   log_success("  ✓ [{i+1}] {pred['reference_store']}: ...")
-   
-   # 修复后
-   log_success(f"  ✓ [{i+1}] {pred['reference_store']}: ...")
-   ```
+```python
+# Before
+log_success("  ✓ [{i+1}] {pred['reference_store']}: ...")
 
-### 待验证的改进
+# After
+log_success(f"  ✓ [{i+1}] {pred['reference_store']}: ...")
+```
 
-1. 添加更详细的错误日志
-2. 增加LLM响应的验证
-3. 添加重试机制
-4. 优化prompt以提高解析成功率
+## Improvements Still Worth Verifying
 
-## 联系支持
+1. Add more detailed error logs
+2. Add stricter validation of LLM responses
+3. Improve retry behavior
+4. Refine prompts to increase parse success
 
-如果问题持续存在，请提供：
-1. 完整的错误日志
-2. `.env` 配置（隐藏敏感信息）
-3. `debug_llm_prediction.py` 的输出
-4. 一个失败的预测请求示例
+## What to Include When Escalating
+
+If the issue persists, collect:
+1. The full error log
+2. Your `.env` values with secrets redacted
+3. The output from `debug_llm_prediction.py`
+4. One example failed prediction request

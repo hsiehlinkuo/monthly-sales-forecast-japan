@@ -1,12 +1,13 @@
 # Task2 Refactor Guide
 
 ## Scope
+
 This guide documents the current refactor baseline for Task2 new-store prediction:
 
 - API request mapping and normalization unified to one source of truth
 - LLM orchestration split into reusable components
 - FAISS retrieval pipeline split into clear stages
-- API input validation tightened at schema boundary
+- API input validation tightened at the schema boundary
 - CLIP embedding path hardened for transformers return-shape compatibility
 - Tests expanded to lock behavior
 
@@ -38,7 +39,7 @@ This removes drift risk from duplicated dictionaries and parsing rules.
   - Query vector build
   - Similar store search
   - LLM prediction
-  - Aggregation + persistence
+  - Aggregation and persistence
 
 ### LLM service
 - File: `task2_newstore_prediction/services/llm_service.py`
@@ -54,66 +55,61 @@ This removes drift risk from duplicated dictionaries and parsing rules.
 - File: `task2_newstore_prediction/services/faiss_service.py`
 - Split responsibilities:
   - Search readiness check
-  - Candidate-id filtering
+  - Candidate-ID filtering
   - Query normalization
   - Search-k strategy
-  - Similar store collection and trim
+  - Similar-store collection and trimming
 
 ## Test Baseline
 
-Current test suite includes:
+Current test coverage includes:
 - request mapper tests
 - converter tests
-- faiss component/service tests
-- llm component/service tests
+- FAISS component and service tests
+- LLM component and service tests
 - prediction service tests
-- api service layer and endpoint tests
+- API service-layer and endpoint tests
 
 All tests must pass before merging new changes.
 
 ## Change Rules
 
 - Keep behavior stable first, then optimize.
-- Add tests whenever modifying mapping/normalization/prompt rules.
-- Do not duplicate location/type/Yes-No dictionaries outside mapper layer.
-- For new input fields, update mapper first and reuse downstream.
+- Add tests whenever modifying mapping, normalization, or prompt rules.
+- Do not duplicate location/type/Yes-No dictionaries outside the mapper layer.
+- For new input fields, update the mapper first and reuse it downstream.
 
 ## Reliability Guardrails Added
 
-- Schema-side validation now enforces:
+- Schema validation now enforces:
   - `latitude` in `[-90, 90]`
   - `longitude` in `[-180, 180]`
-  - `population`, `storefrontArea`, `rent` > 0
+  - `population`, `storefrontArea`, and `rent` > 0
   - POI counts >= 0
-  - required text fields are non-empty after trim
-- CLIP service now supports both:
-  - `get_image_features()` returning a Tensor
+  - required text fields remain non-empty after trim
+- The CLIP service now supports both:
+  - `get_image_features()` returning a `Tensor`
   - compatibility objects exposing `pooler_output`
 - Task2 services no longer mutate `sys.path`; imports rely on package structure.
-- Candidate degraded path now reuses a lazily initialized FAISS service instance
-  (avoids rebuilding metadata loader on every degraded request).
-- `/api/v1/newstore/health` now supports lightweight probe mode:
-  - checks env + index/metadata file existence
-  - avoids triggering heavy model initialization on first health check
-- `/api/v1/newstore/candidate-stores/{store_location}` now prefers lightweight
-  candidate retrieval when prediction service is still uninitialized, then
-  falls back to original service path if lightweight loading fails.
+- The degraded candidate path now reuses a lazily initialized FAISS service instance instead of rebuilding metadata loaders on every request.
+- `/api/v1/newstore/health` now supports a lightweight probe mode:
+  - checks environment variables and index/metadata file existence
+  - avoids heavy model initialization during the first health check
+- `/api/v1/newstore/candidate-stores/{store_location}` now prefers lightweight candidate retrieval when the prediction service is still uninitialized, then falls back to the original path if lightweight loading fails.
 - `/api/v1/newstore/predictions` now normalizes historical result files:
-  - supports legacy `location.lat/lon` and current `location.latitude/longitude`
-  - coerces string `top1_prediction` values to float for stable response-model validation
-- Added warmup controls and observability:
-  - `POST /api/v1/newstore/warmup` triggers non-blocking background warmup
-  - `GET /api/v1/newstore/runtime` exposes runtime snapshot directly
-  - health payload includes `warmup` status snapshot (`state/attempts/error/timestamps`)
-  - health payload includes `latest_prediction_metrics` with stage timings (`download_satellite`, `image_embedding`, `faiss_search`, `llm_predict`, etc.)
+  - supports legacy `location.lat/lon`
+  - supports current `location.latitude/longitude`
+  - coerces string `top1_prediction` values to `float` for stable response-model validation
+- Warmup and observability were added:
+  - `POST /api/v1/newstore/warmup` triggers a non-blocking background warmup
+  - `GET /api/v1/newstore/runtime` exposes the current runtime snapshot
+  - health payloads now include `warmup` status (`state/attempts/error/timestamps`)
+  - health payloads now include `latest_prediction_metrics` with stage timings such as `download_satellite`, `image_embedding`, `faiss_search`, and `llm_predict`
   - optional startup warmup via `TASK2_WARMUP_ON_STARTUP=true`
-- Added release fallback switch:
-  - `NEWSTORE_FORCE_MOCK_PREDICT=true` forces `/api/v1/newstore/predict` to return mock data
-    without touching CLIP/FAISS/LLM heavy链路（用于发布应急降级）。
-- Added CLIP runtime hardening for real predict path:
-  - `TASK2_CLIP_ISOLATE_PROCESS=true` runs CLIP embedding in a child process
-    so worker-level crashes do not terminate the FastAPI process.
-  - `TASK2_CLIP_MAX_IMAGE_SIDE` bounds input image side length before embedding.
-  - `TASK2_CLIP_EMBED_TIMEOUT_SEC` sets embedding timeout.
-  - `TASK2_IMAGE_EMBED_FALLBACK_POLICY=zero` degrades to a zero image vector
-    when embedding fails, continuing retrieval with remaining structured features.
+- Release fallback switch:
+  - `NEWSTORE_FORCE_MOCK_PREDICT=true` forces `/api/v1/newstore/predict` to return mock data without touching the heavy CLIP/FAISS/LLM path, which is useful for emergency downgrade during release windows
+- Additional CLIP runtime hardening for the real prediction path:
+  - `TASK2_CLIP_ISOLATE_PROCESS=true` runs CLIP embedding in a child process so worker crashes do not bring down the FastAPI process
+  - `TASK2_CLIP_MAX_IMAGE_SIDE` bounds the input image size before embedding
+  - `TASK2_CLIP_EMBED_TIMEOUT_SEC` sets the embedding timeout
+  - `TASK2_IMAGE_EMBED_FALLBACK_POLICY=zero` degrades to a zero image vector when embedding fails so retrieval can continue with the structured features

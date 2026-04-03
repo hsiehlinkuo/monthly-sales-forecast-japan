@@ -1,12 +1,13 @@
-# API数据格式验证报告
+# API Data Format Verification Report
 
-## 🔍 前后端数据格式对比
+## Frontend/Backend Format Comparison
 
-### 1. 店铺列表接口 ✅
+### 1. Store list endpoint
 
-**接口**: `GET /api/v1/monthly/stores`
+**Endpoint**: `GET /api/v1/monthly/stores`
 
-**前端期望格式**:
+**Frontend expectation**
+
 ```typescript
 Array<{
   storeId: string
@@ -19,7 +20,8 @@ Array<{
 }>
 ```
 
-**后端返回格式**:
+**Backend response**
+
 ```python
 Array<{
   storeId: str
@@ -32,15 +34,14 @@ Array<{
 }>
 ```
 
-**状态**: ✅ **完全匹配**
+**Status**: fully aligned
 
----
+### 2. Forecast report endpoint
 
-### 2. 预测报告接口 ✅ (已修复)
+**Endpoint**: `GET /api/v1/monthly/prediction/{storeId}`
 
-**接口**: `GET /api/v1/monthly/prediction/{storeId}`
+**Frontend expectation**
 
-**前端期望格式**:
 ```typescript
 {
   storeId: string
@@ -65,7 +66,8 @@ Array<{
 }
 ```
 
-**后端返回格式** (修复后):
+**Backend response after fixes**
+
 ```python
 {
   storeId: str
@@ -90,21 +92,20 @@ Array<{
 }
 ```
 
-**修复内容**:
-- ❌ `shop_id` → ✅ `storeId`
-- ❌ `shop_name` → ✅ `storeName`
-- ❌ 复杂的训练指标 → ✅ 简化的 `errorMetrics`
-- ❌ 多个预测结果数组 → ✅ 统一的 `monthlyData`
+**Fixes applied**
+- `shop_id` -> `storeId`
+- `shop_name` -> `storeName`
+- complex training metrics -> simplified `errorMetrics`
+- multiple result arrays -> unified `monthlyData`
 
-**状态**: ✅ **已修复匹配**
+**Status**: aligned after fixes
 
----
+### 3. New-store prediction endpoint
 
-### 3. 新店铺预测接口 ✅ (已修复)
+**Endpoint**: `POST /api/v1/newstore/predict`
 
-**接口**: `POST /api/v1/newstore/predict`
+**Frontend request**
 
-**前端发送格式**:
 ```typescript
 {
   latitude: number
@@ -128,7 +129,8 @@ Array<{
 }
 ```
 
-**前端期望响应格式**:
+**Frontend expected response**
+
 ```typescript
 {
   similar_stores: Array<{
@@ -147,7 +149,8 @@ Array<{
 }
 ```
 
-**后端返回格式** (修复后):
+**Backend response after fixes**
+
 ```python
 {
   similar_stores: Array<{
@@ -166,144 +169,104 @@ Array<{
 }
 ```
 
-**修复内容**:
-- ✅ 请求格式完全匹配（使用驼峰命名）
-- ❌ 缺少 `latitude`, `longitude` → ✅ 已添加
-- ✅ `avg_sales`, `predicted_sales`（前端报告页依赖）已补齐
-- ✅ `top3_avg`, `top4_avg`, `top5_avg`（前端报告页依赖）已补齐
+**Fixes applied**
+- request payload already matched the frontend shape
+- added missing `latitude` and `longitude`
+- added `avg_sales` and `predicted_sales` needed by the report page
+- added `top3_avg`, `top4_avg`, and `top5_avg`
 
-**状态**: ✅ **已修复匹配**
+**Status**: aligned after fixes
 
----
+## Implementation Details
 
-## 🔧 修复详情
+### 1. Report transformation
 
-### 1. 预测报告数据转换
-
-新增了 `transform_report_to_frontend_format()` 函数：
+The backend added `transform_report_to_frontend_format()` to normalize report payloads:
 
 ```python
 def transform_report_to_frontend_format(raw_data: dict) -> dict:
-    """将后端预测报告格式转换为前端期望格式"""
     return {
         "storeId": raw_data.get("shop_id", ""),
         "storeName": raw_data.get("shop_name", ""),
         "errorMetrics": {
             "mae": reflection_metrics.get("mae", 0.0),
             "mape": reflection_metrics.get("mape", 0.0),
-            "wmape": reflection_metrics.get("wmape", 0.0)
+            "wmape": reflection_metrics.get("wmape", 0.0),
         },
         "monthlyData": monthly_data,
-        "generatedAt": datetime.now().isoformat()
+        "generatedAt": datetime.now().isoformat(),
     }
 ```
 
-### 2. 新店铺预测响应模型
+### 2. New-store response models
 
-修改了 `SimilarStoreAPI` 和 `NewStorePredictionAPIResponse`：
+The backend updated `SimilarStoreAPI` and `NewStorePredictionAPIResponse` so the API surface matches frontend expectations.
 
-```python
-class SimilarStoreAPI(BaseModel):
-    store_id: str
-    store_name: str
-    latitude: float = Field(default=0.0)
-    longitude: float = Field(default=0.0)
-    avg_sales: Optional[float] = None
-    predicted_sales: Optional[float] = None
+### 3. Mock and fixture data
 
-class NewStorePredictionAPIResponse(BaseModel):
-    similar_stores: List[SimilarStoreAPI]
-    top1_prediction: float
-    top2_avg: float
-    top3_avg: float
-    top4_avg: float
-    top5_avg: float
-```
+Fixture generation was updated to include realistic latitude and longitude values for sample stores.
 
-### 3. 模拟数据生成
+## How to Verify
 
-更新了模拟数据生成，包含真实的经纬度信息：
-
-```python
-store_data = [
-    ("330155", "蒲田店", 35.556538, 139.651388),
-    ("271122", "布施駅前店", 34.6643761, 135.5593888),
-    # ... 更多店铺
-]
-```
-
----
-
-## 🧪 验证方法
-
-### 1. 运行测试脚本
+### 1. Run the API test script
 
 ```bash
-cd 月度销量预测材料_副本3
 python test_api.py
 ```
 
-测试脚本会验证：
-- 字段名称是否匹配
-- 数据类型是否正确
-- 必需字段是否存在
+This validates:
+- field names
+- data types
+- required fields
 
-### 2. 使用调试工具
+### 2. Use the debug page
 
-打开 `前端/pkuscl-llm/debug_api.html` 在浏览器中测试各个接口。
+Open `前端/pkuscl-llm/debug_api.html` in the browser and test the endpoints directly.
 
-### 3. 前端集成测试
+### 3. Run frontend integration checks
 
-启动前端应用，检查：
-- 店铺列表是否正常显示
-- 预测报告是否正常加载
-- 新店铺预测是否正常工作
+Start the frontend and confirm:
+- the store list loads
+- forecast reports load correctly
+- the new-store prediction flow works
 
----
+## Compatibility Summary
 
-## 📊 兼容性状态
+| Endpoint | Request format | Response format | Field match | Type match | Status |
+|---|---|---|---|---|---|
+| Store list | N/A | Yes | Yes | Yes | Fully compatible |
+| Forecast report | Yes | Yes | Yes | Yes | Fully compatible |
+| New-store prediction | Yes | Yes | Yes | Yes | Fully compatible |
 
-| 接口 | 请求格式 | 响应格式 | 字段匹配 | 数据类型 | 状态 |
-|------|----------|----------|----------|----------|------|
-| 店铺列表 | N/A | ✅ | ✅ | ✅ | ✅ 完全兼容 |
-| 预测报告 | ✅ | ✅ | ✅ | ✅ | ✅ 完全兼容 |
-| 新店铺预测 | ✅ | ✅ | ✅ | ✅ | ✅ 完全兼容 |
+## Frontend Impact
 
----
+No frontend code changes are required:
 
-## 🎯 前端代码无需修改
+- API paths stay the same
+- request payloads stay the same
+- response payloads match the frontend types
+- auth-header handling remains compatible
+- error handling remains compatible
 
-经过后端适配，前端代码完全无需修改：
+## Deployment Recommendation
 
-- ✅ API调用路径保持不变
-- ✅ 请求数据格式保持不变
-- ✅ 响应数据格式完全匹配
-- ✅ 认证头处理兼容
-- ✅ 错误处理兼容
+1. Start the backend:
 
----
+```bash
+bash start_api_frontend_compatible.sh
+```
 
-## 🚀 部署建议
+2. Verify API formats:
 
-1. **启动后端服务**:
-   ```bash
-   bash start_api_frontend_compatible.sh
-   ```
+```bash
+python test_api.py
+```
 
-2. **验证API格式**:
-   ```bash
-   python test_api.py
-   ```
+3. Start the frontend:
 
-3. **启动前端服务**:
-   ```bash
-   cd 前端/pkuscl-llm
-   npm run dev
-   ```
+```bash
+cd 前端/pkuscl-llm
+npm run dev
+```
 
-4. **验证集成**:
-   - 检查店铺列表加载
-   - 测试预测报告功能
-   - 测试新店铺预测功能
-
-现在前后端数据格式完全匹配，应该能够无缝集成！
+4. Validate end-to-end integration by checking store loading, report rendering, and new-store prediction.

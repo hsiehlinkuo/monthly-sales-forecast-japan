@@ -10,7 +10,7 @@ This file tracks the current Task1 refactor baseline:
   - package mode (`import task1_monthly_prediction...`)
 - Split `run.py` responsibilities:
   - CLI parsing remains in `run.py`
-  - workflow execution/report generation moved to `run_runtime.py`
+  - workflow execution and report generation moved to `run_runtime.py`
 
 ## Import Strategy
 
@@ -38,9 +38,9 @@ This keeps legacy invocation methods working while avoiding global path side eff
 - Add tests whenever changing CLI flow, service loading, or fallback paths.
 - Prefer package-safe imports and avoid introducing new `sys.path` edits.
 
-## Observability & Governance APIs
+## Observability and Governance APIs
 
-Task1 运行治理数据（`results/runs/<run_id>`）已开放 API 查询：
+Task1 run-governance data under `results/runs/<run_id>` is now available through API endpoints:
 
 - `GET /api/v1/monthly/runs/overview`
 - `GET /api/v1/monthly/runs/dashboard`
@@ -51,7 +51,8 @@ Task1 运行治理数据（`results/runs/<run_id>`）已开放 API 查询：
 - `GET /api/v1/monthly/runs/{run_id}/checkpoints`
 - `GET /api/v1/monthly/runs/{run_id}/checkpoints/{stage}`
 
-用途：
-- 前端可直接展示 run 列表与阶段状态
-- 排障时可定位阶段失败、查看结构化事件
-- 可按 checkpoint 读取断点快照以支持恢复分析
+Use cases:
+
+- The frontend can render run lists and stage status directly.
+- Troubleshooting can locate failed stages and inspect structured events.
+- Checkpoint snapshots can be loaded by stage to support recovery analysis.
