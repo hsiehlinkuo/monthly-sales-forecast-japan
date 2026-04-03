@@ -89,6 +89,7 @@ It focuses on HTTP contracts used by the frontend, not internal Python call stru
 | Task1 | GET | `/api/v1/monthly/runs/{run_id}/checkpoints/{stage}` |
 | Task2 | POST | `/api/v1/newstore/predict` |
 | Task2 | GET | `/api/v1/newstore/predictions/{store_id}` |
+| Task2 | DELETE | `/api/v1/newstore/predictions/{store_id}` |
 | Task2 | GET | `/api/v1/newstore/predictions` |
 
 ## 4. Root Endpoints
@@ -97,24 +98,7 @@ It focuses on HTTP contracts used by the frontend, not internal Python call stru
 
 Returns service metadata and task entrypoints.
 
-Example:
-
-```json
-{
-  "service": "Store Sales Forecasting System",
-  "version": "2.0.0",
-  "tasks": {
-    "task1": {
-      "name": "Monthly Sales Forecasting",
-      "endpoint": "/api/v1/monthly"
-    },
-    "task2": {
-      "name": "New Store Forecasting",
-      "endpoint": "/api/v1/newstore"
-    }
-  }
-}
-```
+Note: the current implementation returns localized strings for `service`, `tasks.*.name`, and `tasks.*.docs`.
 
 ### `GET /health`
 
@@ -179,12 +163,12 @@ Example placeholder response:
 ```json
 {
   "storeId": "330155",
-  "storeName": "蒲田店",
+  "storeName": "Sample Store",
   "errorMetrics": { "mae": 0.0, "mape": 0.0, "wmape": 0.0 },
   "monthlyData": [],
   "generatedAt": "2026-03-18T20:30:00.000000",
   "status": "generating",
-  "message": "Forecast report does not exist yet; background generation has started",
+  "message": "A placeholder report is being returned while background generation runs",
   "isPlaceholder": true,
   "hasReflections": true,
   "estimatedTime": "5-10 minutes"
@@ -353,10 +337,10 @@ Request body:
   "longitude": 139.6503,
   "characteristics": {
     "population": 50000,
-    "storeLocation": "商业",
+    "storeLocation": "Commercial",
     "storeType": "1",
-    "complexFacilities": "有",
-    "parkingAvailable": "有",
+    "complexFacilities": "Yes",
+    "parkingAvailable": "Yes",
     "storefrontArea": 150,
     "rent": 500000
   },
@@ -408,8 +392,12 @@ Timeout and failure policy:
 
 ### `GET /api/v1/newstore/predictions/{store_id}`
 
-Reads and returns `results/task2_predictions/{store_id}.json` as-is.  
+Reads `results/task2_predictions/{store_id}.json`, transforms it into the frontend-friendly detail payload, and returns that normalized response.  
 Returns `404` if the file does not exist.
+
+### `DELETE /api/v1/newstore/predictions/{store_id}`
+
+Deletes the persisted prediction record for the specified store ID and cleans up related generated artifacts when present.
 
 ### `GET /api/v1/newstore/predictions`
 
@@ -417,17 +405,22 @@ Query parameters:
 - `limit` default `10`, range `1..100`
 - `offset` default `0`
 
-Returns:
-- `total`
-- `limit`
-- `offset`
-- `predictions[]`
-- `predictions[].store_id`
-- `predictions[].prediction_time`
-- `predictions[].top1_prediction`
-- `predictions[].location.latitude`
-- `predictions[].location.longitude`
-- `predictions[].store_location`
+Returns an array of prediction list items rather than a pagination envelope.
+
+Each item contains:
+- `storeId`
+- `storeName`
+- `latitude`
+- `longitude`
+- `address`
+- `prefecture`
+- `city`
+- `predictionTime`
+- `generatedAt`
+- `top1Prediction`
+- `finalPredictionSales`
+- `storeLocation`
+- `reasoning`
 
 Legacy stored payloads using `lat/lon` are normalized to `latitude/longitude`.
 

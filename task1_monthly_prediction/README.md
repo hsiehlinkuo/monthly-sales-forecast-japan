@@ -20,22 +20,21 @@ cd MonthlySalesForecastMaterialsforJapan-PkuScl-
 ### 2. Configure API keys
 
 ```bash
-cp sales_prediction/.env.example sales_prediction/.env
+cp .env.example .env
 ```
 
-Then edit `.env` with your LLM credentials.
+Then edit the project-root `.env` with your LLM credentials.
 
 ### 3. Install dependencies
 
 ```bash
-cd sales_prediction
 pip install -r requirements.txt
 ```
 
 ### 4. Run a forecast
 
 ```bash
-python run.py --shop-id 330155
+python task1_monthly_prediction/run.py --shop-id 330155
 ```
 
 ## What This Module Does
@@ -56,7 +55,7 @@ Prediction goal:
 ## Architecture
 
 ```text
-sales_prediction/
+task1_monthly_prediction/
 ├── config.py              # API, path, and experiment configuration
 ├── state.py               # LangGraph state definitions
 ├── graph.py               # Workflow graph and routing
@@ -81,7 +80,6 @@ sales_prediction/
 ### Dependencies
 
 ```bash
-cd sales_prediction
 pip install -r requirements.txt
 ```
 
@@ -144,20 +142,20 @@ data/
 
 ```bash
 # Full flow: 24 months of training + 11 months of prediction
-python run.py --shop "山陽下市店"
+python task1_monthly_prediction/run.py --shop-id 330155
 
 # By store ID
-python run.py --shop-id 330155
+python task1_monthly_prediction/run.py --shop-id 330155
 ```
 
 ### Custom month ranges
 
 ```bash
-python run.py --shop "山陽下市店" \
+python task1_monthly_prediction/run.py --shop-id 330155 \
   --train-months 202204 202205 202206 202207 202208 \
   --predict-months 202404 202405 202406
 
-python run.py --shop "山陽下市店" --skip-train
+python task1_monthly_prediction/run.py --shop-id 330155 --skip-train
 ```
 
 ### Output files
@@ -304,7 +302,7 @@ Prompt templates are selected dynamically based on available monthly data:
 
 Only a subset of stores has promotion data, so promotion-aware prompt types apply only where that data exists.
 
-The final template selection is managed centrally by [task1_prompt_registry.py](/Users/xiepingguo/Desktop/202603/月度销量预测材料_副本3/task1_monthly_prediction/utils/task1_prompt_registry.py).
+The final template selection is managed centrally by `task1_monthly_prediction/utils/task1_prompt_registry.py`.
 
 ## Reflection Learning
 

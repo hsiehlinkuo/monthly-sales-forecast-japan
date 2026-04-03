@@ -57,17 +57,15 @@ Result:
 
 ### 3. Lightweight concurrency pressure check
 
-Command profile:
-- endpoints: `/health`, `/api/v1/monthly/runs/overview`, `/api/v1/newstore/runtime`, `/api/v1/newstore/candidate-stores/商业`
-- total requests: `120`
-- workers: `12`
+Historical note:
+- the original baseline included lightweight probe routes that are no longer part of the active documented API surface
+- treat those throughput figures as archival release data, not as a current-route contract
 
-Result:
-- success: `120/120`
-- estimated throughput: `703.81 req/s`
-- latency p50: `6.16 ms`
-- latency p95: `110.20 ms`
-- max latency: `113.11 ms`
+For current lightweight verification, use maintained endpoints such as:
+- `/health`
+- `/api/v1/monthly/runs/overview`
+- `/api/v1/monthly/stores`
+- `/api/v1/newstore/predictions`
 
 ### 4. Heavy endpoint probing
 

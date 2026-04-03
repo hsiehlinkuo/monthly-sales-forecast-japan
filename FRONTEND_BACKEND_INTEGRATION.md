@@ -73,10 +73,10 @@ async def predict_new_store(request: NewStoreRequest):
 # api/services.py
 def load_shop_info() -> dict:
     return {
-        "330155": {"storeId": "330155", "storeName": "山陽下市店", ...},
-        "271122": {"storeId": "271122", "storeName": "布施駅前店", ...},
-        "330090": {"storeId": "330090", "storeName": "新宿店", ...},
-        "271100": {"storeId": "271100", "storeName": "梅田店", ...},
+        "330155": {"storeId": "330155", "storeName": "Store A", ...},
+        "271122": {"storeId": "271122", "storeName": "Store B", ...},
+        "330090": {"storeId": "330090", "storeName": "Store C", ...},
+        "271100": {"storeId": "271100", "storeName": "Store D", ...},
         # ...
     }
 ```
@@ -88,7 +88,6 @@ def load_shop_info() -> dict:
 Use the frontend-compatible startup script:
 
 ```bash
-cd 月度销量预测材料_副本3
 bash start_api_frontend_compatible.sh
 ```
 
@@ -99,33 +98,32 @@ The script will:
 
 ### 2. Test the backend API
 
+From the project root:
+
 ```bash
-cd 月度销量预测材料_副本3
-python test_api.py
+python scripts/smoke_api_checks.py
 ```
 
-The script validates:
-- health endpoint
-- store list endpoint
-- prediction report endpoint
-- new-store prediction endpoint
+This validates the currently maintained API surface, including:
+- the health endpoint
+- the store list endpoint
+- Task1 report status
+- Task1 run-governance endpoints
 
 ### 3. Start the frontend
 
-```bash
-cd 前端/pkuscl-llm
-npm install
-npm run dev
-```
+This repository does not include the frontend application itself. If you are integrating a separate frontend workspace, point its API base URL to this backend, for example:
 
-The frontend is currently configured to talk to `http://1.14.131.78:28040` in `request.ts`.
+```text
+http://localhost:8000
+```
 
 ## API Status
 
 | Endpoint | Path | Status | Notes |
 |---|---|---|---|
 | Health check | `GET /health` | OK | Basic process health |
-| Store list | `GET /api/v1/monthly/stores` | OK | Returns 8 sample stores |
+| Store list | `GET /api/v1/monthly/stores` | OK | Returns the currently available store catalog |
 | Prediction report | `GET /api/v1/monthly/prediction/{storeId}` | Partial | Requires the LangGraph service path |
 | New-store prediction | `POST /api/v1/newstore/predict` | OK | Uses the real path and returns `503`/`504`/`500` directly on failure |
 
@@ -150,7 +148,7 @@ pip install fastapi uvicorn pydantic pandas python-dotenv
 
 **Fix**:
 1. Confirm the backend is running on `http://localhost:8000`
-2. Check the frontend `baseUrl`
+2. Check the frontend base URL
 3. Inspect browser network errors in DevTools
 
 ### 3. New-store prediction returns an error
@@ -170,10 +168,10 @@ pip install fastapi uvicorn pydantic pandas python-dotenv
 
 ## Development Notes
 
-### 1. The frontend does not need code changes
+### 1. Frontend contract expectations
 
-- Keep the frontend unchanged
-- The backend now adapts to the frontend's data format and auth conventions
+- If your frontend already expects the current camelCase request contract and the Task1/Task2 response shapes, it should not need additional adapter code.
+- The backend is designed to preserve the current request and response conventions used by the active API layer.
 
 ### 2. Authentication
 
@@ -202,5 +200,5 @@ pip install fastapi uvicorn pydantic pandas python-dotenv
 
 If issues persist:
 1. Check backend logs
-2. Run `python test_api.py`
+2. Run `python scripts/smoke_api_checks.py`
 3. Inspect the browser network tab in DevTools

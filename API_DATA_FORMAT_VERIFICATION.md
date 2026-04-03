@@ -208,26 +208,29 @@ Fixture generation was updated to include realistic latitude and longitude value
 
 ## How to Verify
 
-### 1. Run the API test script
+### 1. Run the smoke checks
 
 ```bash
-python test_api.py
+python scripts/smoke_api_checks.py
 ```
 
 This validates:
+- endpoint availability
+- core response contracts
+- basic Task1 runtime visibility
+
+### 2. Validate schema alignment manually
+
+Use Swagger UI at `http://localhost:8000/docs` or call the endpoints directly with `curl` to confirm:
 - field names
 - data types
 - required fields
 
-### 2. Use the debug page
+### 3. Validate frontend integration
 
-Open `前端/pkuscl-llm/debug_api.html` in the browser and test the endpoints directly.
-
-### 3. Run frontend integration checks
-
-Start the frontend and confirm:
+If you have a separate frontend workspace, confirm:
 - the store list loads
-- forecast reports load correctly
+- forecast reports render correctly
 - the new-store prediction flow works
 
 ## Compatibility Summary
@@ -259,14 +262,9 @@ bash start_api_frontend_compatible.sh
 2. Verify API formats:
 
 ```bash
-python test_api.py
+python scripts/smoke_api_checks.py
 ```
 
-3. Start the frontend:
-
-```bash
-cd 前端/pkuscl-llm
-npm run dev
-```
+3. Start your frontend workspace with its API base URL pointed at this backend.
 
 4. Validate end-to-end integration by checking store loading, report rendering, and new-store prediction.

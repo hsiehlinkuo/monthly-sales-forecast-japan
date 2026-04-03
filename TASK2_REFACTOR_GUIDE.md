@@ -87,29 +87,16 @@ All tests must pass before merging new changes.
   - `population`, `storefrontArea`, and `rent` > 0
   - POI counts >= 0
   - required text fields remain non-empty after trim
-- The CLIP service now supports both:
-  - `get_image_features()` returning a `Tensor`
-  - compatibility objects exposing `pooler_output`
 - Task2 services no longer mutate `sys.path`; imports rely on package structure.
-- The degraded candidate path now reuses a lazily initialized FAISS service instance instead of rebuilding metadata loaders on every request.
-- `/api/v1/newstore/health` now supports a lightweight probe mode:
-  - checks environment variables and index/metadata file existence
-  - avoids heavy model initialization during the first health check
-- `/api/v1/newstore/candidate-stores/{store_location}` now prefers lightweight candidate retrieval when the prediction service is still uninitialized, then falls back to the original path if lightweight loading fails.
+- Prediction-service initialization is lazy and timeout-bounded:
+  - initialization uses a shared background thread instead of repeated concurrent cold starts
+  - initialization timeout is controlled by `NEWSTORE_INIT_TIMEOUT_SEC`
 - `/api/v1/newstore/predictions` now normalizes historical result files:
   - supports legacy `location.lat/lon`
   - supports current `location.latitude/longitude`
   - coerces string `top1_prediction` values to `float` for stable response-model validation
-- Warmup and observability were added:
-  - `POST /api/v1/newstore/warmup` triggers a non-blocking background warmup
-  - `GET /api/v1/newstore/runtime` exposes the current runtime snapshot
-  - health payloads now include `warmup` status (`state/attempts/error/timestamps`)
-  - health payloads now include `latest_prediction_metrics` with stage timings such as `download_satellite`, `image_embedding`, `faiss_search`, and `llm_predict`
-  - optional startup warmup via `TASK2_WARMUP_ON_STARTUP=true`
-- Release fallback switch:
-  - `NEWSTORE_FORCE_MOCK_PREDICT=true` forces `/api/v1/newstore/predict` to return mock data without touching the heavy CLIP/FAISS/LLM path, which is useful for emergency downgrade during release windows
-- Additional CLIP runtime hardening for the real prediction path:
-  - `TASK2_CLIP_ISOLATE_PROCESS=true` runs CLIP embedding in a child process so worker crashes do not bring down the FastAPI process
-  - `TASK2_CLIP_MAX_IMAGE_SIDE` bounds the input image size before embedding
-  - `TASK2_CLIP_EMBED_TIMEOUT_SEC` sets the embedding timeout
-  - `TASK2_IMAGE_EMBED_FALLBACK_POLICY=zero` degrades to a zero image vector when embedding fails so retrieval can continue with the structured features
+- Prediction execution is deadline-bounded:
+  - the total budget is controlled by `NEWSTORE_PREDICT_TIMEOUT_SEC`
+  - initialization timeout returns `503`
+  - prediction timeout returns `504`
+- Deleting a stored prediction now also cleans up generated artifacts tied to that prediction record.

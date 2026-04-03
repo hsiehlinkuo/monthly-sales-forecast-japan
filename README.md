@@ -61,7 +61,7 @@ Endpoints:
 ## Project Structure
 
 ```text
-月度销量预测材料_副本3/
+<project-root>/
 ├── api/                          # Unified FastAPI entrypoint
 │   ├── main.py                   # Main API app
 │   └── routers/                  # API routers

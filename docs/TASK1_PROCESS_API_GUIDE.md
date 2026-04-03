@@ -123,7 +123,7 @@ GET /api/v1/monthly/prediction/330155/process?auto_start=true&input_code=32&even
 ## 4. Response Shape
 
 Schema reference:
-- [task1.py](/Users/xiepingguo/Desktop/202603/月度销量预测材料_副本3/api/schemas/task1.py#L360)
+- `api/schemas/task1.py`
 
 Typical response:
 
@@ -133,14 +133,14 @@ Typical response:
   "lifecycle": {
     "store_id": "330155",
     "status": "generating",
-    "message": "Forecast report is being generated",
+    "message": "A human-readable lifecycle message",
     "elapsed_seconds": 12,
     "has_reflections": true,
     "estimated_time": "5-10 minutes"
   },
   "report": {
     "storeId": "330155",
-    "storeName": "山陽下市店",
+    "storeName": "Sample Store",
     "errorMetrics": {
       "mae": 0.0,
       "mape": 0.0,
@@ -149,7 +149,7 @@ Typical response:
     "monthlyData": [],
     "generatedAt": "2026-03-31T15:00:00",
     "status": "generating",
-    "message": "Forecast report does not exist yet; background generation has started",
+    "message": "A placeholder message while the report is still generating",
     "isPlaceholder": true,
     "hasReflections": true,
     "estimatedTime": "5-10 minutes"
@@ -205,7 +205,7 @@ Report lifecycle state. It tells the frontend:
 
 Key fields:
 - `status`: `not_found`, `generating`, `exists`
-- `message`
+- `message` (human-readable status text; current runtime may localize it)
 - `elapsed_seconds`
 - `has_reflections`
 - `estimated_time`
@@ -333,7 +333,7 @@ Different forecasting schemes for the same store will not overwrite each other.
 ## 7. Internal Flow
 
 Implementation entrypoint:
-- [task1_api_service.py](/Users/xiepingguo/Desktop/202603/月度销量预测材料_副本3/api/service_layer/task1_api_service.py#L434)
+- `api/service_layer/task1_api_service.py`
 
 High-level flow:
 1. validate `input_code`, `events_limit`, and `events_offset`
